@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>NO RULES — THE WORLD HAS NO LIMITS</title>
+<style>
+  :root{
+    --bg:#05070d; --ink:#e9f4ff; --dim:#8fa3b8; --acc:#37f2d0; --acc2:#ff3d81; --warn:#ffd24a;
+    --panel:rgba(8,14,24,.82); --line:rgba(55,242,208,.28);
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;user-select:none;touch-action:none}
+  canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+  .hidden{display:none !important}
+
+  /* ---------- loading ---------- */
+  #boot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 40%,#0b1a2a 0%,#05070d 70%);gap:18px;text-align:center;padding:24px}
+  #boot h1{margin:0;font-size:clamp(30px,9vw,68px);letter-spacing:.18em;font-weight:900;
+    background:linear-gradient(90deg,#37f2d0,#7bd6ff 45%,#ff3d81);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #boot .tag{color:var(--dim);letter-spacing:.32em;font-size:clamp(9px,2.4vw,13px)}
+  #bar{width:min(70vw,420px);height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+  #barFill{height:100%;width:0%;background:linear-gradient(90deg,#37f2d0,#ff3d81);transition:width .18s linear}
+  #bootMsg{color:var(--dim);font-size:12px;letter-spacing:.12em;min-height:16px}
+
+  /* ---------- menus ---------- */
+  #menu{position:fixed;inset:0;z-index:40;display:flex;align-items:center;
+    padding:calc(22px + var(--safe-t)) calc(22px + var(--safe-r)) calc(22px + var(--safe-b)) calc(22px + var(--safe-l));
+    background:linear-gradient(100deg,rgba(3,6,12,.94) 0%,rgba(3,6,12,.72) 42%,rgba(3,6,12,.12) 78%)}
+  #menu .wrap{max-width:min(520px,92vw)}
+  #menu .logo{font-size:clamp(34px,8vw,74px);font-weight:900;letter-spacing:.14em;line-height:.94;
+    background:linear-gradient(90deg,#37f2d0,#7bd6ff 55%,#ff3d81);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 22px rgba(55,242,208,.25))}
+  #menu .slogan{color:var(--dim);letter-spacing:.34em;font-size:clamp(9px,2.2vw,12px);margin:6px 0 22px}
+  .mbtn{display:block;width:min(340px,80vw);margin:9px 0;padding:14px 18px;border:1px solid var(--line);border-radius:12px;
+    background:linear-gradient(90deg,rgba(55,242,208,.14),rgba(55,242,208,.02));color:var(--ink);font-size:16px;
+    font-weight:700;letter-spacing:.16em;text-align:left;cursor:pointer;transition:.16s;backdrop-filter:blur(6px)}
+  .mbtn:hover,.mbtn:focus{background:linear-gradient(90deg,rgba(55,242,208,.3),rgba(255,61,129,.12));transform:translateX(4px);outline:none}
+  .mbtn small{display:block;font-size:10px;letter-spacing:.08em;color:var(--dim);font-weight:500;margin-top:3px}
+  .mbtn[disabled]{opacity:.42;cursor:not-allowed;transform:none}
+  #menuFoot{position:absolute;bottom:calc(14px + var(--safe-b));left:calc(22px + var(--safe-l));color:var(--dim);font-size:11px;letter-spacing:.1em}
+  #menuFoot a{color:var(--acc);text-decoration:none}
+  #buildTag{position:absolute;top:calc(12px + var(--safe-t));right:calc(16px + var(--safe-r));color:var(--dim);font-size:10px;letter-spacing:.14em}
+
+  .sheet{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;
+    background:rgba(2,5,10,.86);backdrop-filter:blur(4px)}
+  .sheet .card{width:min(680px,96vw);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+  .sheet h2{margin:0 0 4px;font-size:20px;letter-spacing:.18em}
+  .sheet h3{margin:18px 0 6px;font-size:12px;letter-spacing:.2em;color:var(--acc);text-transform:uppercase}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed rgba(255,255,255,.07)}
+  .row label{font-size:13px;color:var(--ink)}
+  .row .val{font-size:12px;color:var(--acc);min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;width:min(240px,46vw);height:4px;border-radius:99px;background:rgba(255,255,255,.16);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--acc);cursor:pointer;box-shadow:0 0 10px rgba(55,242,208,.7)}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:12px;letter-spacing:.1em;cursor:pointer}
+  .seg button.on{background:rgba(55,242,208,.2);color:var(--ink);border-color:var(--acc)}
+  .sheet .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+  .btn{padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:rgba(55,242,208,.14);color:var(--ink);font-weight:700;letter-spacing:.12em;cursor:pointer}
+  .btn.ghost{background:transparent;color:var(--dim)}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:12px;color:var(--dim)}
+  .keys b{color:var(--ink);font-weight:600}
+  .credit{margin-top:16px;font-size:11px;color:var(--dim);letter-spacing:.08em;line-height:1.7}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;z-index:20;pointer-events:none;font-variant-numeric:tabular-nums}
+  #hud .tl{position:absolute;top:calc(10px + var(--safe-t));left:calc(10px + var(--safe-l));display:flex;gap:10px;align-items:flex-start}
+  #minimap{width:clamp(92px,22vw,150px);height:clamp(92px,22vw,150px);border-radius:12px;border:1px solid var(--line);
+    background:rgba(3,8,14,.6);box-shadow:0 6px 22px rgba(0,0,0,.4)}
+  #stats{font-size:11px;line-height:1.55;letter-spacing:.06em;color:var(--ink);background:rgba(3,8,14,.5);border:1px solid rgba(255,255,255,.08);
+    border-radius:10px;padding:7px 9px;min-width:104px}
+  #stats .k{color:var(--dim)}
+  #stats .coins{color:var(--warn);font-weight:700;font-size:13px}
+  #regionTag{margin-top:6px;font-size:10px;letter-spacing:.22em;color:var(--acc)}
+  #topright{position:absolute;top:calc(10px + var(--safe-t));right:calc(10px + var(--safe-r));text-align:right;font-size:11px;letter-spacing:.1em;color:var(--dim)}
+  #perfMini{background:rgba(3,8,14,.5);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:6px 9px;min-width:96px;line-height:1.5}
+  #perfMini b{color:var(--acc);font-weight:700}
+  #mission{position:absolute;top:calc(10px + var(--safe-t));left:50%;transform:translateX(-50%);text-align:center;max-width:min(70vw,560px)}
+  #missionTitle{font-size:12px;letter-spacing:.16em;color:var(--warn);font-weight:700}
+  #missionObj{font-size:11px;color:var(--dim);margin-top:2px}
+  #eventBanner{position:absolute;top:24%;left:50%;transform:translate(-50%,-50%) scale(.9);text-align:center;opacity:0;transition:.35s}
+  #eventBanner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  #eventBanner .big{font-size:clamp(20px,5.4vw,44px);font-weight:900;letter-spacing:.2em;
+    background:linear-gradient(90deg,#37f2d0,#ffd24a,#ff3d81);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #eventBanner .sub{font-size:11px;letter-spacing:.28em;color:var(--dim);margin-top:4px}
+  #eventChip{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + var(--safe-b));display:none;
+    padding:6px 14px;border-radius:99px;border:1px solid var(--warn);color:var(--warn);font-size:11px;letter-spacing:.16em;background:rgba(3,8,14,.6)}
+  #eventChip.show{display:block}
+  #prompt{position:absolute;left:50%;bottom:26%;transform:translateX(-50%);font-size:12px;letter-spacing:.14em;
+    background:rgba(3,8,14,.72);border:1px solid var(--line);padding:7px 14px;border-radius:99px;display:none}
+  #prompt.show{display:block}
+  #speedo{position:absolute;right:calc(14px + var(--safe-r));bottom:calc(96px + var(--safe-b));text-align:right;display:none}
+  #speedo.show{display:block}
+  #speedo .n{font-size:clamp(22px,6vw,34px);font-weight:900;color:var(--acc)}
+  #speedo .u{font-size:10px;letter-spacing:.2em;color:var(--dim)}
+  #toast{position:absolute;left:50%;bottom:calc(74px + var(--safe-b));transform:translateX(-50%);font-size:12px;
+    background:rgba(3,8,14,.8);border:1px solid var(--line);padding:8px 16px;border-radius:10px;opacity:0;transition:.3s;max-width:80vw;text-align:center}
+  #toast.show{opacity:1}
+  #debug{position:absolute;left:calc(10px + var(--safe-l));bottom:calc(10px + var(--safe-b));font-family:ui-monospace,Consolas,monospace;
+    font-size:10.5px;line-height:1.5;color:#9fe8d8;background:rgba(2,6,12,.66);border:1px solid rgba(55,242,208,.2);
+    border-radius:8px;padding:7px 10px;display:none;white-space:pre;max-width:52vw}
+  #debug.show{display:block}
+
+  /* ---------- touch controls ---------- */
+  #touch{position:fixed;inset:0;z-index:25;pointer-events:none;display:none}
+  #touch.on{display:block}
+  #stick{position:absolute;left:calc(18px + var(--safe-l));bottom:calc(18px + var(--safe-b));width:clamp(96px,24vw,132px);
+    height:clamp(96px,24vw,132px);border-radius:50%;border:1px solid rgba(55,242,208,.35);background:rgba(4,10,18,.35);pointer-events:auto}
+  #stickKnob{position:absolute;left:50%;top:50%;width:44%;height:44%;margin:-22% 0 0 -22%;border-radius:50%;
+    background:radial-gradient(circle at 40% 35%,rgba(55,242,208,.9),rgba(55,242,208,.25));box-shadow:0 0 16px rgba(55,242,208,.5)}
+  .tbtn{position:absolute;pointer-events:auto;border-radius:50%;border:1px solid rgba(55,242,208,.35);
+    background:rgba(4,10,18,.5);color:var(--ink);font-size:11px;font-weight:700;letter-spacing:.06em;
+    display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.05;backdrop-filter:blur(3px)}
+  .tbtn:active,.tbtn.on{background:rgba(55,242,208,.34);border-color:var(--acc)}
+  #bJump{right:calc(22px + var(--safe-r));bottom:calc(96px + var(--safe-b));width:clamp(66px,15vw,84px);height:clamp(66px,15vw,84px)}
+  #bAct{right:calc(104px + var(--safe-r));bottom:calc(64px + var(--safe-b));width:clamp(56px,13vw,72px);height:clamp(56px,13vw,72px)}
+  #bRun{right:calc(24px + var(--safe-r));bottom:calc(180px + var(--safe-b));width:clamp(52px,12vw,66px);height:clamp(52px,12vw,66px)}
+  #bView{right:calc(96px + var(--safe-r));bottom:calc(148px + var(--safe-b));width:clamp(48px,11vw,60px);height:clamp(48px,11vw,60px);font-size:10px}
+  #bVeh{right:calc(170px + var(--safe-r));bottom:calc(100px + var(--safe-b));width:clamp(48px,11vw,60px);height:clamp(48px,11vw,60px);font-size:10px}
+  #bCrouch{left:calc(150px + var(--safe-l));bottom:calc(28px + var(--safe-b));width:clamp(48px,11vw,60px);height:clamp(48px,11vw,60px);font-size:10px}
+  #pauseBtn{position:fixed;z-index:26;top:calc(10px + var(--safe-t));right:calc(112px + var(--safe-r));width:36px;height:36px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.16);background:rgba(3,8,14,.55);color:var(--ink);font-size:14px;display:none;align-items:center;justify-content:center}
+  #pauseBtn.show{display:flex}
+  @media (max-width:520px){ #stats{font-size:10px} #mission{display:none} }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- loading -->
+<div id="boot">
+  <h1>NO RULES</h1>
+  <div class="tag">THE WORLD HAS NO LIMITS</div>
+  <div id="bar"><div id="barFill"></div></div>
+  <div id="bootMsg">starting…</div>
+</div>
+
+<!-- main menu -->
+<div id="menu" class="hidden">
+  <div class="wrap">
+    <div class="logo">NO RULES</div>
+    <div class="slogan">THE WORLD HAS NO LIMITS · NEW ZERO</div>
+    <button class="mbtn" id="btnPlay">PLAY<small>new game · العالم الجديد</small></button>
+    <button class="mbtn" id="btnContinue" disabled>CONTINUE<small>no save yet · مفيش حفظ لسه</small></button>
+    <button class="mbtn" id="btnSettings">SETTINGS<small>graphics, audio, quality · الإعدادات</small></button>
+    <button class="mbtn" id="btnControls">CONTROLS<small>keyboard, mouse, touch · التحكم</small></button>
+    <button class="mbtn" id="btnAbout">ABOUT<small>the game and who built it · عن اللعبة</small></button>
+  </div>
+  <div id="menuFoot">Built by <b>ادهم ياسر محمد</b> · 7ADHM Studios</div>
+  <div id="buildTag">build <span id="buildId">2026-12-15 12:51</span></div>
+</div>
+
+<!-- in-game HUD -->
+<div id="hud" class="hidden">
+  <div class="tl">
+    <canvas id="minimap" width="150" height="150"></canvas>
+    <div>
+      <div id="stats">
+        <div class="coins"><span id="coins">0</span> ¢</div>
+        <div><span class="k">LV</span> <span id="level">1</span> · <span class="k">XP</span> <span id="xp">0</span></div>
+        <div id="regionTag">ZERO CENTER</div>
+      </div>
+    </div>
+  </div>
+  <div id="mission"><div id="missionTitle">FREE ROAM</div><div id="missionObj">explore NEW ZERO</div></div>
+  <div id="topright"><div id="perfMini"><b id="fpsMini">--</b> fps · <span id="qMini">AUTO</span></div></div>
+  <div id="eventBanner"><div class="big">ZERO GRAVITY</div><div class="sub">NO RULES EVENT</div></div>
+  <div id="eventChip"></div>
+  <div id="prompt"></div>
+  <div id="speedo"><div class="n">0</div><div class="u">KM/H</div></div>
+  <div id="toast"></div>
+  <div id="debug"></div>
+</div>
+<button id="pauseBtn">II</button>
+
+<!-- touch controls -->
+<div id="touch">
+  <div id="stick"><div id="stickKnob"></div></div>
+  <button class="tbtn" id="bJump">JUMP</button>
+  <button class="tbtn" id="bRun">RUN</button>
+  <button class="tbtn" id="bAct">USE</button>
+  <button class="tbtn" id="bView">CAM</button>
+  <button class="tbtn" id="bVeh">CAR</button>
+  <button class="tbtn" id="bCrouch">DUCK</button>
+</div>
+
+<!-- settings sheet -->
+<div id="sheetSettings" class="sheet hidden">
+  <div class="card">
+    <h2>SETTINGS</h2>
+    <div class="row"><label>Quality profile</label>
+      <div class="seg" id="segQuality">
+        <button data-q="AUTO">AUTO</button><button data-q="LOW">LOW</button><button data-q="MEDIUM">MEDIUM</button>
+        <button data-q="HIGH">HIGH</button><button data-q="ULTRA">ULTRA</button>
+      </div>
+    </div>
+    <h3>Graphics</h3>
+    <div class="row"><label>Shadow quality</label><input type="range" id="sShadow" min="0" max="3" step="1"><span class="val" id="vShadow">2</span></div>
+    <div class="row"><label>Texture quality</label><input type="range" id="sTex" min="0" max="3" step="1"><span class="val" id="vTex">2</span></div>
+    <div class="row"><label>View distance</label><input type="range" id="sView" min="0" max="3" step="1"><span class="val" id="vView">2</span></div>
+    <div class="row"><label>Detail density</label><input type="range" id="sDensity" min="0" max="3" step="1"><span class="val" id="vDensity">2</span></div>
+    <div class="row"><label>Effects quality</label><input type="range" id="sFx" min="0" max="3" step="1"><span class="val" id="vFx">2</span></div>
+    <div class="row"><label>Lighting quality</label><input type="range" id="sLight" min="0" max="3" step="1"><span class="val" id="vLight">2</span></div>
+    <div class="row"><label>Render resolution</label><input type="range" id="sRes" min="50" max="100" step="5"><span class="val" id="vRes">100%</span></div>
+    <div class="row"><label>Target FPS</label><input type="range" id="sFps" min="30" max="60" step="15"><span class="val" id="vFps">60</span></div>
+    <div class="row"><label>Dynamic resolution</label><div class="seg" id="segDyn"><button data-v="1">ON</button><button data-v="0">OFF</button></div></div>
+    <div class="row"><label>Debug overlay (F1)</label><div class="seg" id="segDebug"><button data-v="1">ON</button><button data-v="0">OFF</button></div></div>
+    <h3>Audio</h3>
+    <div class="row"><label>Master</label><input type="range" id="sMaster" min="0" max="100" step="5"><span class="val" id="vMaster">80</span></div>
+    <div class="row"><label>Music</label><input type="range" id="sMusic" min="0" max="100" step="5"><span class="val" id="vMusic">55</span></div>
+    <div class="row"><label>Effects</label><input type="range" id="sSfx" min="0" max="100" step="5"><span class="val" id="vSfx">85</span></div>
+    <div class="foot"><button class="btn ghost" id="setClose">BACK</button></div>
+  </div>
+</div>
+
+<!-- controls sheet -->
+<div id="sheetControls" class="sheet hidden">
+  <div class="card">
+    <h2>CONTROLS</h2>
+    <h3>Keyboard + mouse</h3>
+    <div class="keys">
+      <div><b>W A S D</b> move</div><div><b>Mouse</b> look (click to lock)</div>
+      <div><b>Shift</b> run</div><div><b>Space</b> jump / double jump</div>
+      <div><b>C</b> crouch</div><div><b>E</b> interact / enter vehicle</div>
+      <div><b>V</b> first / third person</div><div><b>F</b> enter / exit vehicle</div>
+      <div><b>Q</b> drop carried object</div><div><b>G</b> trigger NO RULES event (debug)</div>
+      <div><b>Esc</b> pause</div><div><b>F1</b> debug overlay</div>
+    </div>
+    <h3>Touch</h3>
+    <div class="keys">
+      <div><b>Left stick</b> move</div><div><b>Drag right side</b> camera</div>
+      <div><b>JUMP</b> jump / double jump</div><div><b>RUN</b> hold to sprint</div>
+      <div><b>USE</b> interact</div><div><b>CAR</b> enter / exit vehicle</div>
+      <div><b>CAM</b> first / third person</div><div><b>DUCK</b> crouch / dive</div>
+    </div>
+    <div class="foot"><button class="btn ghost" id="ctrlClose">BACK</button></div>
+  </div>
+</div>
+
+<!-- about sheet -->
+<div id="sheetAbout" class="sheet hidden">
+  <div class="card">
+    <h2>ABOUT</h2>
+    <p style="font-size:13px;color:var(--dim);line-height:1.75">
+      <b style="color:var(--ink)">NO RULES</b> is an open-world game set in <b style="color:var(--ink)">NEW ZERO</b>,
+      a world whose laws keep changing. Five regions, real physics, vehicles, missions and ten world events that
+      rewrite gravity, time, size and water while you play.
+    </p>
+    <h3>Five regions</h3>
+    <div class="keys">
+      <div><b>ZERO CENTER</b> the neon city</div><div><b>SKYLAND</b> floating islands</div>
+      <div><b>LOST DUNES</b> desert and ruins</div><div><b>UNDER ZERO</b> the buried city</div>
+      <div><b>FUN ISLAND</b> rides, races, jumps</div><div><b>NO RULES</b> ten world events</div>
+    </div>
+    <div class="credit">
+      Game by <b style="color:var(--ink)">ادهم ياسر محمد</b> · 7ADHM Studios<br>
+      Built with three.js · WebGL2 · WebAudio · IndexedDB<br>
+      All models, textures and sounds are generated by the game engine itself.
+    </div>
+    <div class="foot"><button class="btn ghost" id="aboutClose">BACK</button></div>
+  </div>
+</div>
+
+<!-- pause sheet -->
+<div id="sheetPause" class="sheet hidden">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <div class="row"><label>Current region</label><span class="val" id="pauseRegion">ZERO CENTER</span></div>
+    <div class="row"><label>Coins</label><span class="val" id="pauseCoins">0</span></div>
+    <div class="foot" style="flex-wrap:wrap">
+      <button class="btn ghost" id="pResume">RESUME</button>
+      <button class="btn ghost" id="pSave">SAVE</button>
+      <button class="btn ghost" id="pSettings">SETTINGS</button>
+      <button class="btn" id="pQuit">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="game-1.js"></script>
+<script src="game-2.js"></script>
+<script src="game-3.js"></script>
+<script src="game-4.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
+</script>
+</body>
+</html>
