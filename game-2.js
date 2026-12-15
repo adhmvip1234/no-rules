@@ -26,7 +26,7 @@
     }
     const rand = rng((cx * 73856093) ^ (cz * 19349663) ^ 0x9e3779b9);
     const ox = cx * size, oz = cz * size;
-    const out = { buildings: [], trees: [], rocks: [], lamps: [], roads: [], props: [], platforms: [], pads: [], cars: [], lights: [] };
+    const out = { buildings: [], trees: [], rocks: [], lamps: [], roads: [], props: [], platforms: [], pads: [], cars: [], lights: [], parks: [], roofs: [], signs: [] };
 
     // distance from this chunk centre to the region centre drives the mix
     const midX = ox + size / 2, midZ = oz + size / 2;
@@ -64,6 +64,13 @@
           const gx = ox + 8 + i * block + block / 2;
           const gz = oz + 8 + j * block + block / 2;
           if (gx < ox || gx > ox + size || gz < oz || gz > oz + size) continue;
+          if (isCity && rand() > 0.82) {
+            // a park block: no building, grass and benches instead
+            out.parks.push({ x: gx - ox, z: gz - oz, w: block * 0.92, d: block * 0.92 });
+            for (let t = 0; t < 4; t++) out.trees.push({ x: gx - ox + (rand() - 0.5) * block * 0.7, z: gz - oz + (rand() - 0.5) * block * 0.7, s: 0.9 + rand() * 0.6, type: 'round' });
+            out.props.push({ x: gx - ox, z: gz - oz + block * 0.3, type: 'bench', rot: 0 });
+            continue;
+          }
           if (rand() > 0.22 + urban * 0.7) continue;
           const w = 9 + rand() * (isCity ? 12 : 8);
           const d = 9 + rand() * (isCity ? 12 : 8);
@@ -78,6 +85,29 @@
             type: type, interior: type !== 'tower' && rand() > 0.45,
             seed: Math.floor(rand() * 1e6)
           });
+          // rooftop clutter: AC boxes and antennas
+          const roofN = 1 + Math.floor(rand() * 2);
+          for (let r = 0; r < roofN; r++) {
+            out.roofs.push({
+              x: gx - ox + (rand() - 0.5) * w * 0.6, z: gz - oz + (rand() - 0.5) * d * 0.6,
+              h: h, s: rand(), type: rand() > 0.55 ? 'antenna' : 'ac'
+            });
+          }
+          // lit shop front at street level + a neon sign above it
+          if (type !== 'tower') {
+            const neon = [0x37f2d0, 0xff3d81, 0xffd24a, 0x7b6bff][Math.floor(rand() * 4)];
+            // storefront + neon sign on every side so the street reads from any angle
+            const faces = [
+              { dx: 0, dz: d / 2 + 0.12, rot: 0, span: w },
+              { dx: 0, dz: -d / 2 - 0.12, rot: Math.PI, span: w },
+              { dx: w / 2 + 0.12, dz: 0, rot: Math.PI / 2, span: d },
+              { dx: -w / 2 - 0.12, dz: 0, rot: -Math.PI / 2, span: d }
+            ];
+            for (const f of faces) {
+              out.signs.push({ x: gx - ox + f.dx, z: gz - oz + f.dz, y: 1.9, w: f.span * 0.7, h: 2.4, rot: f.rot, color: 0xffe9b8 });
+              if (rand() > 0.5) out.signs.push({ x: gx - ox + f.dx * 1.02, z: gz - oz + f.dz * 1.02, y: 4.4, w: f.span * 0.5, h: 0.8, rot: f.rot, color: neon });
+            }
+          }
         }
       }
     }
@@ -712,8 +742,8 @@
         // HLOD proxy box (one flat box per building)
         farParts.push({ g: P().box(b.w, b.h, b.d), m: new THREE.Matrix4().makeTranslation(gx, gy + b.h / 2, gz) });
         // windows: instanced quads on the +Z and -Z faces
-        if (profile.name !== 'LOW' && b.h > 6) {
-          const floors = Math.min(18, Math.floor(b.h / 3.2));
+        if (profile.name !== 'LOW' && b.h > 3.5) {
+          const floors = Math.max(1, Math.min(18, Math.floor(b.h / 3.2)));
           const cols = Math.min(5, Math.max(1, Math.floor(b.w / 2.6)));
           for (let f = 1; f < floors; f++) {
             for (let cI = 0; cI < cols; cI++) {
@@ -722,6 +752,9 @@
               const wy = gy + f * 3.2 + 1.4;
               windowParts.push([wx, wy, gz + b.d / 2 + 0.06, 0]);
               if (U.hash2(b.seed + f * 17, cI + 5) > 0.55) windowParts.push([wx, wy, gz - b.d / 2 - 0.06, Math.PI]);
+              const wz = gz - b.d / 2 + (cI + 0.5) * (b.d / cols);
+              if (U.hash2(b.seed + f * 23, cI + 9) > 0.45) windowParts.push([gx + b.w / 2 + 0.06, wy, wz, Math.PI / 2]);
+              if (U.hash2(b.seed + f * 29, cI + 13) > 0.45) windowParts.push([gx - b.w / 2 - 0.06, wy, wz, -Math.PI / 2]);
             }
           }
         }
@@ -769,6 +802,67 @@
         inst.frustumCulled = true;
         this.group.add(inst);
         this._own(quad);
+      }
+
+      /* ---- park blocks ---- */
+      if (layout.parks && layout.parks.length) {
+        const parts = [];
+        for (const pk of layout.parks) {
+          const gy = groundAt(pk.x, pk.z);
+          const pg = new THREE.PlaneGeometry(pk.w, pk.d);
+          pg.rotateX(-Math.PI / 2);
+          pg.translate(ox + pk.x, gy + 0.14, oz + pk.z);
+          parts.push({ g: pg, m: new THREE.Matrix4() });
+        }
+        const geo = P().mergeParts(parts);
+        const mesh = new THREE.Mesh(geo, P().mat('grass'));
+        mesh.name = 'parks'; mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this._own(geo);
+      }
+
+      /* ---- rooftop clutter ---- */
+      if (layout.roofs && layout.roofs.length) {
+        const parts = [];
+        for (const r of layout.roofs) {
+          const gy = groundAt(r.x, r.z);
+          if (r.type === 'antenna') {
+            const hgt = 2.4 + r.s * 4;
+            parts.push({ g: new THREE.CylinderGeometry(0.07, 0.09, hgt, 5), m: new THREE.Matrix4().makeTranslation(ox + r.x, gy + r.h + hgt / 2, oz + r.z) });
+          } else {
+            parts.push({ g: P().box(1.3 + r.s, 0.9, 1.3 + r.s), m: new THREE.Matrix4().makeTranslation(ox + r.x, gy + r.h + 0.45, oz + r.z) });
+          }
+        }
+        const geo = P().mergeParts(parts);
+        const mesh = new THREE.Mesh(geo, P().mat('metal'));
+        mesh.name = 'roofs'; mesh.castShadow = profile.shadow.enabled;
+        this.group.add(mesh);
+        this._own(geo);
+      }
+
+      /* ---- shop fronts and neon signs (unlit, per-instance colour) ---- */
+      if (layout.signs && layout.signs.length) {
+        const quad = new THREE.PlaneGeometry(1, 1);
+        const signMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        const inst = new THREE.InstancedMesh(quad, signMat, layout.signs.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        const col = new THREE.Color();
+        for (let i = 0; i < layout.signs.length; i++) {
+          const sg = layout.signs[i];
+          const gy = groundAt(sg.x, sg.z);
+          v.set(ox + sg.x, gy + sg.y, oz + sg.z);
+          sc.set(sg.w, sg.h, 1);
+          q.setFromEuler(new THREE.Euler(0, sg.rot || 0, 0));
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+          inst.setColorAt(i, col.setHex(sg.color));
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.name = 'signs';
+        this.group.add(inst);
+        this._own(quad);
+        this._signMat = signMat;
       }
 
       /* ---- trees (instanced near + far LOD) ---- */
@@ -1069,6 +1163,7 @@
       this.colliders.length = 0;
       for (const g of (this._owned || [])) g.dispose();
       if (this._ownMap) { this._ownMap.dispose(); this._ownMap = null; }
+      if (this._signMat) { this._signMat.dispose(); this._signMat = null; }
       this._owned = [];
       this.group.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
