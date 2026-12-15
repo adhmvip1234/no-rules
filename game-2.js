@@ -684,6 +684,8 @@
       map.needsUpdate = true;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(size / 9, size / 9);
+      // per-chunk UV offset so the ground texture does not line up across chunks
+      map.offset.set(((this.cx * 37) % 11) / 11, ((this.cz * 53) % 13) / 13);
       const matParams = { vertexColors: true, map: map };
       const mat = (NR.quality.profile().lightQuality >= 1)
         ? new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0.02 }, matParams))
@@ -709,7 +711,7 @@
 
       /* ---- buildings (merged, with hollow interiors) ---- */
       const facadeParts = { concrete: [], brick: [], glass: [], stone: [] };
-      const interiorParts = [], farParts = [], windowParts = [];
+      const interiorParts = [], farParts = [], windowParts = [], bandParts = [];
       const matKeyFor = (type) => type === 'tower' ? 'glass' : type === 'shop' ? 'brick' : type === 'ruin' ? 'stone' : 'concrete';
       for (const b of layout.buildings) {
         const gx = ox + b.x, gz = oz + b.z;
@@ -738,6 +740,17 @@
         } else {
           facadeParts[matKeyFor(b.type)].push({ g: P().buildingGeo(b.type, b.w, b.h, b.d), m: rot.clone().setPosition(gx, gy, gz) });
           this._addBox(gx, gz, b.w, b.d, gy - 2, gy + b.h, null, 'building');
+        }
+        // lit horizontal window bands on towers: reads as office floors from a distance
+        if (b.type === 'tower' && profile.name !== 'LOW') {
+          const bands = Math.min(14, Math.floor(b.h / 4.2));
+          for (let f = 1; f <= bands; f++) {
+            const by = gy + f * 4.2;
+            bandParts.push([gx, by, gz + b.d / 2 + 0.07, 0, b.w * 0.92]);
+            bandParts.push([gx, by, gz - b.d / 2 - 0.07, Math.PI, b.w * 0.92]);
+            bandParts.push([gx + b.w / 2 + 0.07, by, gz, Math.PI / 2, b.d * 0.92]);
+            bandParts.push([gx - b.w / 2 - 0.07, by, gz, -Math.PI / 2, b.d * 0.92]);
+          }
         }
         // HLOD proxy box (one flat box per building)
         farParts.push({ g: P().box(b.w, b.h, b.d), m: new THREE.Matrix4().makeTranslation(gx, gy + b.h / 2, gz) });
@@ -802,6 +815,27 @@
         inst.frustumCulled = true;
         this.group.add(inst);
         this._own(quad);
+      }
+
+      /* ---- lit window bands on towers ---- */
+      if (bandParts.length) {
+        const quad = new THREE.PlaneGeometry(1, 0.34);
+        const bandMat = new THREE.MeshBasicMaterial({ color: 0xffe0a8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+        const inst = new THREE.InstancedMesh(quad, bandMat, bandParts.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        for (let i = 0; i < bandParts.length; i++) {
+          const bd = bandParts[i];
+          v.set(bd[0], bd[1], bd[2]);
+          sc.set(bd[4], 1, 1);
+          q.setFromEuler(new THREE.Euler(0, bd[3], 0));
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.name = 'bands';
+        this.group.add(inst);
+        this._own(quad);
+        this._bandMat = bandMat;
       }
 
       /* ---- park blocks ---- */
@@ -1164,6 +1198,7 @@
       for (const g of (this._owned || [])) g.dispose();
       if (this._ownMap) { this._ownMap.dispose(); this._ownMap = null; }
       if (this._signMat) { this._signMat.dispose(); this._signMat = null; }
+      if (this._bandMat) { this._bandMat.dispose(); this._bandMat = null; }
       this._owned = [];
       this.group.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
