@@ -1,3 +1,4 @@
+
 /* ==== src/world/world.js ==== */
 /* NO RULES — world/world.js
    The streamed open world: sky, sun and day/night, weather, water, chunk
@@ -14,7 +15,7 @@
     chunks: new Map(), queue: [], built: 0, unloaded: 0,
     jumpPads: [],
     group: null,
-    timeOfDay: 0.32,          // 0..1 (0 = midnight)
+    timeOfDay: 0.5,           // 0..1 (0 = midnight, 0.5 = noon)
     dayLength: 420,           // seconds per full day
     sun: null, hemi: null, ambient: null, sky: null, sunDisc: null,
     weather: 'clear', weatherTimer: 30, rain: null, sand: null,
@@ -90,9 +91,9 @@
 
     _buildLights() {
       const p = NR.quality.profile();
-      this.hemi = new THREE.HemisphereLight(0xbfd8ff, 0x4a4438, 0.75);
+      this.hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6a6152, 1.05);
       this.scene.add(this.hemi);
-      this.ambient = new THREE.AmbientLight(0xffffff, 0.22);
+      this.ambient = new THREE.AmbientLight(0xffffff, 0.34);
       this.scene.add(this.ambient);
       this.sun = new THREE.DirectionalLight(0xfff2d6, 1.5);
       this.sun.castShadow = p.shadow.enabled;
@@ -107,6 +108,10 @@
       }
       this.scene.add(this.sun);
       this.scene.add(this.sun.target);
+      // cheap fill light from the opposite side so facades never read as black
+      this.fill = new THREE.DirectionalLight(0xa9c6e8, 0.45);
+      this.fill.castShadow = false;
+      this.scene.add(this.fill);
     },
 
     _buildWater() {
@@ -381,10 +386,11 @@
       this.stars.position.set(pos.x, 0, pos.z);
 
       const sunI = U.clamp(sunY * 3, 0, 1);
-      this.sun.intensity = 0.15 + sunI * 1.75;
+      this.sun.intensity = 0.15 + sunI * 1.55;
+      if (this.fill) { this.fill.position.set(pos.x - sunX * 900, pos.y + 400, pos.z - 500); this.fill.intensity = 0.18 + day * 0.42; }
       this.sun.color.setHex(0xfff2d6).lerp(new THREE.Color(0xff9a5c), dusk * 0.8);
-      this.hemi.intensity = 0.28 + day * 0.6;
-      this.ambient.intensity = 0.12 + day * 0.16;
+      this.hemi.intensity = 0.45 + day * 0.95;
+      this.ambient.intensity = 0.42 + day * 0.55;
       this.sunDisc.visible = sunY > -0.15;
       this.moon.visible = sunY < 0.15;
       if (this.scene.fog) {
@@ -491,29 +497,66 @@
       const g = new THREE.Group();
       g.name = 'player';
       const skin = NR.props.mat('skin');
-      const shirt = NR.props.mat('cloth', { color: 0x2f6df6 });
-      const pants = NR.props.mat('cloth', { color: 0x1d2433 });
-      const shoe = NR.props.mat('cloth', { color: 0x111318 });
+      const jacket = NR.props.mat('cloth', { color: 0x2f6df6 });
+      const jacketDark = NR.props.mat('cloth', { color: 0x1b3f96 });
+      const pants = NR.props.mat('cloth', { color: 0x232a38 });
+      const shoe = NR.props.mat('cloth', { color: 0x0e1014 });
+      const hairMat = NR.props.mat('cloth', { color: 0x14151a });
 
-      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.5, 4, 8), shirt);
-      torso.position.y = 1.18; torso.castShadow = true;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), skin);
-      head.position.y = 1.66; head.castShadow = true;
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), NR.props.mat('cloth', { color: 0x191a20 }));
-      hair.position.y = 1.7;
-      const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.5, 3, 6), shirt);
-      armL.position.set(-0.36, 1.2, 0); armL.castShadow = true;
-      const armR = armL.clone(); armR.position.x = 0.36;
-      const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.6, 3, 6), pants);
-      legL.position.set(-0.14, 0.52, 0); legL.castShadow = true;
-      const legR = legL.clone(); legR.position.x = 0.14;
-      const footL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.34), shoe);
-      footL.position.set(-0.14, 0.06, 0.05);
-      const footR = footL.clone(); footR.position.x = 0.14;
+      const hips = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.24), pants);
+      hips.position.y = 0.9;
+      const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 6, 10), jacket);
+      chest.position.y = 1.22;
+      chest.scale.set(1.06, 1, 0.78);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.1, 10), jacketDark);
+      collar.position.y = 1.45;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8), skin);
+      neck.position.y = 1.5;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), skin);
+      head.position.y = 1.64; head.scale.set(0.94, 1.05, 0.98);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+      hair.position.y = 1.655;
+      const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.03, 0.02), hairMat);
+      eyeL.position.set(-0.07, 1.66, 0.185);
+      const eyeR = eyeL.clone(); eyeR.position.x = 0.07;
 
-      g.add(torso, head, hair, armL, armR, legL, legR, footL, footR);
+      const mkArm = (side) => {
+        const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), jacket);
+        const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.22, 4, 8), jacket);
+        upper.position.y = -0.15;
+        const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.2, 4, 8), jacketDark);
+        fore.position.y = -0.4;
+        const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.07), skin);
+        hand.position.y = -0.56;
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.235, 1.38, 0);
+        pivot.add(shoulder, upper, fore, hand);
+        return { pivot, hand, upper };
+      };
+      const mkLeg = (side) => {
+        const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.24, 4, 8), pants);
+        thigh.position.y = -0.16;
+        const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.24, 4, 8), pants);
+        shin.position.y = -0.42;
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.26), shoe);
+        foot.position.set(0, -0.58, 0.06);
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.11, 0.86, 0);
+        pivot.add(thigh, shin, foot);
+        return { pivot, shin, foot };
+      };
+      const armL = mkArm(-1), armR = mkArm(1), legL = mkLeg(-1), legR = mkLeg(1);
+
+      g.add(hips, chest, collar, neck, head, hair, eyeL, eyeR, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
       this.model = g;
-      this.limbs = { torso: torso, head: head, armL: armL, armR: armR, legL: legL, legR: legR, footL: footL, footR: footR };
+      this.limbs = {
+        torso: chest, head: head, hair: hair,
+        armL: armL.pivot, armR: armR.pivot,
+        legL: legL.pivot, legR: legR.pivot,
+        shinL: legL.shin, shinR: legR.shin,
+        footL: legL.foot, footR: legR.foot
+      };
       scene.add(g);
       this.group = g;
       // a small shadow blob under the player (helps on LOW where shadows are off)
@@ -732,7 +775,12 @@
       const phase = (this._phase = (this._phase || 0) + dt * (4 + speed * 1.7));
       const swing = Math.sin(phase) * (0.15 + stride * 0.95);
       L.legL.rotation.x = swing; L.legR.rotation.x = -swing;
+      if (L.shinL) {
+        L.shinL.rotation.x = Math.max(0, -swing) * 1.1;
+        L.shinR.rotation.x = Math.max(0, swing) * 1.1;
+      }
       L.armL.rotation.x = -swing * 0.8; L.armR.rotation.x = swing * 0.8;
+      if (L.armL) { L.armL.rotation.z = 0.06; L.armR.rotation.z = -0.06; }
       L.torso.rotation.x = stride * 0.12 + (s.crouching ? 0.35 : 0);
       L.torso.position.y = 1.18 - (s.crouching ? 0.18 : 0) + Math.abs(Math.sin(phase)) * stride * 0.04;
       L.head.position.y = 1.66 - (s.crouching ? 0.22 : 0);
