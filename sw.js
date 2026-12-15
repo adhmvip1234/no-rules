@@ -1,5 +1,5 @@
 /* NO RULES service worker: network-first so updates land, cache fallback so it plays offline */
-const CACHE = 'no-rules-v6';
+const CACHE = 'no-rules-v10';
 const ASSETS = ['./', './index.html', './game-1.js', './game-2.js', './game-3.js', './game-4.js', 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(() => {})).then(() => self.skipWaiting()));
