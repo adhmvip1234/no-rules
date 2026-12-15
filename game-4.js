@@ -1,3 +1,4 @@
+
 /* ==== src/game/npc.js ==== */
 /* NO RULES — game/npc.js
    Pedestrians with distance-based LOD: full update near the player, staggered
@@ -736,7 +737,7 @@
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = 1.16;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.info.autoReset = false;
