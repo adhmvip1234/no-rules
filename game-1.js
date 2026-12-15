@@ -1,3 +1,4 @@
+
 /* ==== src/core/util.js ==== */
 /* NO RULES — core/util.js
    Shared math, deterministic RNG and small helpers. No dependencies. */
@@ -501,7 +502,7 @@
   const GENERATORS = {
     asphalt(size) {
       const { c, g } = mk(size);
-      g.fillStyle = '#6b717a'; g.fillRect(0, 0, size, size);
+      g.fillStyle = '#8e949c'; g.fillRect(0, 0, size, size);
       // aggregate speckles
       const r = U.rng(1337);
       for (let i = 0; i < size * 4; i++) {
@@ -514,7 +515,7 @@
     },
     concrete(size) {
       const { c, g } = mk(size);
-      g.fillStyle = '#8d9199'; g.fillRect(0, 0, size, size);
+      g.fillStyle = '#b6bbc2'; g.fillRect(0, 0, size, size);
       noiseOverlay(g, size, 34, 12);
       const r = U.rng(77);
       for (let i = 0; i < 40; i++) {
@@ -525,18 +526,18 @@
     },
     concreteDark(size) {
       const { c, g } = mk(size);
-      g.fillStyle = '#4a4f57'; g.fillRect(0, 0, size, size);
+      g.fillStyle = '#6f757e'; g.fillRect(0, 0, size, size);
       noiseOverlay(g, size, 30, 10);
       return new THREE.CanvasTexture(c);
     },
     brick(size) {
       const { c, g } = mk(size);
-      g.fillStyle = '#6b4b3f'; g.fillRect(0, 0, size, size);
+      g.fillStyle = '#b98f79'; g.fillRect(0, 0, size, size);
       const bh = size / 8, bw = size / 4;
       for (let row = 0; row < 8; row++) {
         for (let col = -1; col < 5; col++) {
           const off = (row % 2) * bw * 0.5;
-          const v = 90 + Math.random() * 40;
+          const v = 120 + Math.random() * 40;
           g.fillStyle = 'rgb(' + (v + 30) + ',' + (v - 20) + ',' + (v - 35) + ')';
           g.fillRect(col * bw + off + 1, row * bh + 1, bw - 2, bh - 2);
         }
