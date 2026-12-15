@@ -1,3 +1,4 @@
+
 /* ==== src/world/gen.js ==== */
 /* NO RULES — world/gen.js
    Deterministic chunk layout generator. Self-contained on purpose: the same
@@ -360,9 +361,9 @@
     let texName = null, color = 0xffffff, emissive = 0x000000, emissiveIntensity = 1, transparent = false, opacity = 1;
     switch (key) {
       case 'asphalt': texName = 'asphalt'; color = 0x9aa0a8; break;
-      case 'concrete': texName = 'concrete'; color = 0xd6dbe2; break;
+      case 'concrete': texName = 'concrete'; color = 0xeef2f7; break;
       case 'concreteDark': texName = 'concreteDark'; color = 0xb9bfc7; break;
-      case 'brick': texName = 'brick'; color = 0xffffff; break;
+      case 'brick': texName = 'brick'; color = 0xd8bda9; break;
       case 'glass': texName = 'glass'; color = 0xbfe6ff; transparent = true; opacity = 0.62; base.metalness = 0.5; base.roughness = 0.15; break;
       case 'windows': color = 0x30343a; emissive = 0xffe6b0; emissiveIntensity = 1.15; break;
       case 'sand': texName = 'sand'; color = 0xf1dfb8; break;
@@ -380,6 +381,9 @@
       case 'skin': color = 0xe0b48a; break;
       case 'cloth': color = (opts && opts.color) || 0x3355aa; break;
       case 'glow': color = (opts && opts.color) || 0x37f2d0; emissive = (opts && opts.color) || 0x37f2d0; emissiveIntensity = 1.6; break;
+      case 'glassDark': texName = 'glass'; color = 0x74a6c2; transparent = true; opacity = 0.78; base.metalness = 0.6; base.roughness = 0.12; break;
+      case 'sidewalk': texName = 'tile'; color = 0xdfe4ea; break;
+      case 'marking': color = 0xf2f4f6; emissive = 0x222222; emissiveIntensity = 0.2; break;
       case 'gold': color = (opts && opts.color) || 0xffd24a; emissive = 0x806000; emissiveIntensity = 0.5; base.metalness = 0.8; base.roughness = 0.3; break;
       default: color = 0xcccccc;
     }
@@ -674,7 +678,9 @@
       const groundAt = (lx, lz) => NR.regions.heightAt(ox + lx, oz + lz);
 
       /* ---- buildings (merged, with hollow interiors) ---- */
-      const facadeParts = [], interiorParts = [], farParts = [], windowParts = [];
+      const facadeParts = { concrete: [], brick: [], glass: [], stone: [] };
+      const interiorParts = [], farParts = [], windowParts = [];
+      const matKeyFor = (type) => type === 'tower' ? 'glass' : type === 'shop' ? 'brick' : type === 'ruin' ? 'stone' : 'concrete';
       for (const b of layout.buildings) {
         const gx = ox + b.x, gz = oz + b.z;
         const gy = groundAt(b.x, b.z);
@@ -694,13 +700,13 @@
           interiorParts.push({ g: P().box(sideW, wallH, t), m: new THREE.Matrix4().makeTranslation(gx - b.w / 2 + sideW / 2, gy + wallH / 2, gz + b.d / 2) });
           interiorParts.push({ g: P().box(sideW, wallH, t), m: new THREE.Matrix4().makeTranslation(gx + b.w / 2 - sideW / 2, gy + wallH / 2, gz + b.d / 2) });
           interiorParts.push({ g: P().box(doorW, wallH - 2.6, t), m: new THREE.Matrix4().makeTranslation(gx, gy + 2.6 + (wallH - 2.6) / 2, gz + b.d / 2) });
-          if (b.h > wallH) facadeParts.push({ g: P().buildingGeo(b.type, b.w, b.h - wallH, b.d), m: rot.clone().setPosition(gx, gy + wallH, gz) });
+          if (b.h > wallH) facadeParts[matKeyFor(b.type)].push({ g: P().buildingGeo(b.type, b.w, b.h - wallH, b.d), m: rot.clone().setPosition(gx, gy + wallH, gz) });
           // colliders per wall
           this._addBox(gx, gz, b.w, b.d, gy - 1, gy + wallH, { minX: gx - b.w / 2, maxX: gx + b.w / 2, minZ: gz - b.d / 2, maxZ: gz + b.d / 2 }, 'walls');
           // interior is walkable: keep a solid collider only for the walls ring
           this._addWallColliders(gx, gz, b.w, b.d, gy, wallH);
         } else {
-          facadeParts.push({ g: P().buildingGeo(b.type, b.w, b.h, b.d), m: rot.clone().setPosition(gx, gy, gz) });
+          facadeParts[matKeyFor(b.type)].push({ g: P().buildingGeo(b.type, b.w, b.h, b.d), m: rot.clone().setPosition(gx, gy, gz) });
           this._addBox(gx, gz, b.w, b.d, gy - 2, gy + b.h, null, 'building');
         }
         // HLOD proxy box (one flat box per building)
@@ -721,9 +727,11 @@
         }
       }
 
-      if (facadeParts.length) {
-        const geo = P().mergeParts(facadeParts);
-        const mesh = new THREE.Mesh(geo, P().mat('concrete'));
+      for (const key in facadeParts) {
+        const parts = facadeParts[key];
+        if (!parts.length) continue;
+        const geo = P().mergeParts(parts);
+        const mesh = new THREE.Mesh(geo, P().mat(key === 'glass' ? 'glassDark' : key === 'brick' ? 'brick' : key === 'stone' ? 'rock' : 'concrete'));
         mesh.castShadow = profile.shadow.enabled; mesh.receiveShadow = true;
         mesh.name = 'buildings';
         this.group.add(mesh);
@@ -924,6 +932,59 @@
         mesh.name = 'roads'; mesh.receiveShadow = true;
         this.group.add(mesh);
         this._own(geo);
+
+        // sidewalks flanking each road + dashed centre markings
+        const walkVerts = [], walkIdx = [], markVerts = [], markIdx = [];
+        let wvi = 0, mvi = 0;
+        const pushQuad = (arr, idx, ax, az, bx, bz, cx2, cz2, dx2, dz2, lift) => {
+          const pts = [[ax, az], [bx, bz], [cx2, cz2], [dx2, dz2]];
+          for (const q of pts) {
+            const gx = ox + q[0], gz = oz + q[1];
+            arr.push(gx, NR.regions.heightAt(gx, gz) + lift, gz);
+          }
+          idx.push(wvi, wvi + 1, wvi + 2, wvi, wvi + 2, wvi + 3);
+          wvi += 4;
+        };
+        for (const r of layout.roads) {
+          const along = r.rot === 0 ? 'z' : 'x';
+          const halfLen = r.len / 2, hw = r.w / 2;
+          for (const side of [-1, 1]) {
+            const off0 = side * (hw + 0.4), off1 = side * (hw + 2.6);
+            if (along === 'z') {
+              pushQuad(walkVerts, walkIdx, r.x + off0, r.z - halfLen, r.x + off1, r.z - halfLen, r.x + off1, r.z + halfLen, r.x + off0, r.z + halfLen, 0.16);
+            } else {
+              pushQuad(walkVerts, walkIdx, r.x - halfLen, r.z + off0, r.x - halfLen, r.z + off1, r.x + halfLen, r.z + off1, r.x + halfLen, r.z + off0, 0.16);
+            }
+          }
+          // centre dashes
+          const dashLen = 3.2, gap = 4.2;
+          for (let d = -halfLen + 2; d < halfLen - dashLen; d += dashLen + gap) {
+            const w = 0.16;
+            if (along === 'z') pushQuad(markVerts, markIdx, r.x - w, r.z + d, r.x + w, r.z + d, r.x + w, r.z + d + dashLen, r.x - w, r.z + d + dashLen, 0.13);
+            else pushQuad(markVerts, markIdx, r.x + d, r.z - w, r.x + d + dashLen, r.z - w, r.x + d + dashLen, r.z + w, r.x + d, r.z + w, 0.13);
+            mvi += 4;
+          }
+        }
+        if (walkIdx.length) {
+          const wgeo = new THREE.BufferGeometry();
+          wgeo.setAttribute('position', new THREE.Float32BufferAttribute(walkVerts, 3));
+          wgeo.setIndex(walkIdx);
+          wgeo.computeVertexNormals();
+          const wmesh = new THREE.Mesh(wgeo, P().mat('sidewalk'));
+          wmesh.name = 'sidewalks'; wmesh.receiveShadow = true;
+          this.group.add(wmesh);
+          this._own(wgeo);
+        }
+        if (markIdx.length) {
+          const mgeo = new THREE.BufferGeometry();
+          mgeo.setAttribute('position', new THREE.Float32BufferAttribute(markVerts, 3));
+          mgeo.setIndex(markIdx);
+          mgeo.computeVertexNormals();
+          const mmesh = new THREE.Mesh(mgeo, P().mat('marking'));
+          mmesh.name = 'markings';
+          this.group.add(mmesh);
+          this._own(mgeo);
+        }
       }
 
       /* ---- neon point lights (quality gated, capped) ---- */
