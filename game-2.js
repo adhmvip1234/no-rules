@@ -104,8 +104,8 @@
               { dx: -w / 2 - 0.12, dz: 0, rot: -Math.PI / 2, span: d }
             ];
             for (const f of faces) {
-              out.signs.push({ x: gx - ox + f.dx, z: gz - oz + f.dz, y: 1.9, w: f.span * 0.7, h: 2.4, rot: f.rot, color: 0xffe9b8 });
-              if (rand() > 0.5) out.signs.push({ x: gx - ox + f.dx * 1.02, z: gz - oz + f.dz * 1.02, y: 4.4, w: f.span * 0.5, h: 0.8, rot: f.rot, color: neon });
+              out.signs.push({ x: gx - ox + f.dx, z: gz - oz + f.dz, y: 1.6, w: f.span * 0.5, h: 1.9, rot: f.rot, color: 0xc9b68f });
+              if (rand() > 0.5) out.signs.push({ x: gx - ox + f.dx * 1.02, z: gz - oz + f.dz * 1.02, y: 4.2, w: f.span * 0.34, h: 0.6, rot: f.rot, color: neon });
             }
           }
         }
@@ -843,7 +843,7 @@
       /* ---- shop fronts and neon signs (unlit, per-instance colour) ---- */
       if (layout.signs && layout.signs.length) {
         const quad = new THREE.PlaneGeometry(1, 1);
-        const signMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        const signMat = new THREE.MeshBasicMaterial({ color: 0x9a9a9a, side: THREE.DoubleSide });
         const inst = new THREE.InstancedMesh(quad, signMat, layout.signs.length);
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
         const col = new THREE.Color();
