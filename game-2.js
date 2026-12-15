@@ -1,0 +1,1023 @@
+/* ==== src/world/gen.js ==== */
+/* NO RULES — world/gen.js
+   Deterministic chunk layout generator. Self-contained on purpose: the same
+   function runs on the main thread and inside the Web Worker that prepares
+   chunks ahead of the player. */
+(function () {
+  'use strict';
+  const NR = (window.NR = window.NR || {});
+
+  /* --- pure helpers, duplicated inside the worker source on purpose --- */
+  function layout(cx, cz, size, density, regionId, regionCx, regionCz, regionRadius, groundAtCenter) {
+    function hash2(x, y) {
+      let h = (x | 0) * 374761393 + (y | 0) * 668265263;
+      h = (h ^ (h >>> 13)) * 1274126177;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    function rng(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rand = rng((cx * 73856093) ^ (cz * 19349663) ^ 0x9e3779b9);
+    const ox = cx * size, oz = cz * size;
+    const out = { buildings: [], trees: [], rocks: [], lamps: [], roads: [], props: [], platforms: [], pads: [], cars: [], lights: [] };
+
+    // distance from this chunk centre to the region centre drives the mix
+    const midX = ox + size / 2, midZ = oz + size / 2;
+    const dRegion = Math.hypot(midX - regionCx, midZ - regionCz) / (regionRadius || 1);
+    const urban = Math.max(0, 1 - dRegion) * density;
+
+    const isCity = regionId === 'zero-center';
+    const isDunes = regionId === 'lost-dunes';
+    const isSky = regionId === 'skyland';
+    const isUnder = regionId === 'under-zero';
+    const isFun = regionId === 'fun-island';
+
+    /* ---- street grid for the city: roads every 40m ---- */
+    if (isCity || isFun || isUnder) {
+      const roadStep = isCity ? 40 : 56;
+      const startX = Math.floor((ox) / roadStep) * roadStep;
+      const startZ = Math.floor((oz) / roadStep) * roadStep;
+      for (let rx = startX; rx <= ox + size; rx += roadStep) {
+        if (rx < ox - 1 || rx > ox + size + 1) continue;
+        out.roads.push({ x: rx - ox, z: size / 2, w: 7, len: size, rot: Math.PI / 2 });
+      }
+      for (let rz = startZ; rz <= oz + size; rz += roadStep) {
+        if (rz < oz - 1 || rz > oz + size + 1) continue;
+        out.roads.push({ x: size / 2, z: rz - oz, w: 7, len: size, rot: 0 });
+      }
+    }
+
+    /* ---- buildings ---- */
+    if (isCity || isUnder || isFun) {
+      const roadStep = isCity ? 40 : 56;
+      const block = roadStep - 8;
+      const count = isCity ? 3 : isFun ? 2 : isUnder ? 3 : 1;
+      for (let i = 0; i < count; i++) {
+        for (let j = 0; j < count; j++) {
+          const gx = ox + 8 + i * block + block / 2;
+          const gz = oz + 8 + j * block + block / 2;
+          if (gx < ox || gx > ox + size || gz < oz || gz > oz + size) continue;
+          if (rand() > 0.22 + urban * 0.7) continue;
+          const w = 9 + rand() * (isCity ? 12 : 8);
+          const d = 9 + rand() * (isCity ? 12 : 8);
+          const distToCore = Math.hypot(gx - regionCx, gz - regionCz) / (regionRadius || 1);
+          let h = (isCity ? 12 + rand() * 58 * Math.max(0.18, 1 - distToCore) : 8 + rand() * 14);
+          if (isUnder) h = 8 + rand() * 22;
+          if (isFun) h = 6 + rand() * 10;
+          const type = h > 34 ? 'tower' : h > 18 ? 'block' : (rand() > 0.5 ? 'shop' : 'house');
+          out.buildings.push({
+            x: gx - ox, z: gz - oz, w: w, d: d, h: h,
+            rot: (rand() > 0.85 ? Math.PI / 2 : 0),
+            type: type, interior: type !== 'tower' && rand() > 0.45,
+            seed: Math.floor(rand() * 1e6)
+          });
+        }
+      }
+    }
+
+    /* ---- ruins / temples in the desert ---- */
+    if (isDunes && rand() > 0.55) {
+      const n = 2 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        out.buildings.push({
+          x: rand() * size, z: rand() * size, w: 6 + rand() * 10, d: 6 + rand() * 10, h: 4 + rand() * 12,
+          rot: rand() * Math.PI, type: 'ruin', interior: false, seed: Math.floor(rand() * 1e6)
+        });
+      }
+    }
+
+    /* ---- trees ---- */
+    const treeCount = Math.round((isDunes ? 2 : isSky ? 14 : isFun ? 10 : 6) * density * (isCity ? 0.6 : 1));
+    for (let i = 0; i < treeCount; i++) {
+      out.trees.push({ x: rand() * size, z: rand() * size, s: 0.7 + rand() * 0.9, type: rand() > 0.6 ? 'pine' : 'round' });
+    }
+
+    /* ---- rocks ---- */
+    const rockCount = Math.round((isDunes ? 18 : isUnder ? 14 : isSky ? 8 : 4) * density);
+    for (let i = 0; i < rockCount; i++) {
+      out.rocks.push({ x: rand() * size, z: rand() * size, s: 0.6 + rand() * 2.4, ry: rand() * Math.PI });
+    }
+
+    /* ---- street lamps along roads ---- */
+    if (isCity || isFun || isUnder) {
+      for (let i = 0; i < 6; i++) {
+        out.lamps.push({ x: 6 + rand() * (size - 12), z: 6 + rand() * (size - 12) });
+      }
+    }
+
+    /* ---- street props: barriers, crates, benches ---- */
+    if (isCity) {
+      const pc = Math.round(5 * density);
+      for (let i = 0; i < pc; i++) {
+        out.props.push({ x: rand() * size, z: rand() * size, type: rand() > 0.6 ? 'crate' : rand() > 0.3 ? 'barrier' : 'bench', rot: rand() * Math.PI });
+      }
+    }
+
+    /* ---- sky islands: floating platforms with jump pads ---- */
+    if (isSky) {
+      const n = 1 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        const px = 12 + rand() * (size - 24), pz = 12 + rand() * (size - 24);
+        const rad = 10 + rand() * 22;
+        const py = groundAtCenter + 20 + rand() * 90;
+        out.platforms.push({ x: px, z: pz, r: rad, y: py, type: 'island' });
+        if (rand() > 0.45) out.pads.push({ x: px, z: pz, y: py + 1.2, r: 3 });
+        if (rand() > 0.6) out.trees.push({ x: px, z: pz, s: 1.2, type: 'round', onPlatform: py });
+      }
+    }
+
+    /* ---- fun island: ramps and a big wheel base ---- */
+    if (isFun && rand() > 0.5) {
+      out.platforms.push({ x: rand() * size, z: rand() * size, r: 8 + rand() * 6, y: groundAtCenter + 6 + rand() * 10, type: 'ride' });
+    }
+
+    /* ---- parked cars ---- */
+    if (isCity || isFun) {
+      const c = Math.round(2 * density);
+      for (let i = 0; i < c; i++) {
+        out.cars.push({ x: rand() * size, z: rand() * size, rot: rand() * Math.PI * 2, type: rand() > 0.75 ? 'van' : 'car' });
+      }
+    }
+
+    /* ---- neon light spots in the city / underground ---- */
+    if ((isCity || isUnder) && rand() > 0.35) {
+      out.lights.push({ x: rand() * size, z: rand() * size, y: groundAtCenter + 6 + rand() * 10, color: rand() > 0.5 ? 0x37f2d0 : 0xff3d81, intensity: 0.8 + rand() });
+    }
+
+    out.cx = cx; out.cz = cz; out.size = size; out.region = regionId; out.groundY = groundAtCenter;
+    return out;
+  }
+
+  const workerSource = [
+    'const layout = ' + layout.toString() + ';',
+    'self.onmessage = function (e) {',
+    '  const d = e.data;',
+    '  try {',
+    '    const out = layout(d.cx, d.cz, d.size, d.density, d.regionId, d.regionCx, d.regionCz, d.regionRadius, d.groundY);',
+    '    self.postMessage(out);',
+    '  } catch (err) {',
+    '    self.postMessage({ error: String(err && err.message || err), cx: d.cx, cz: d.cz });',
+    '  }',
+    '};'
+  ].join('\n');
+
+  NR.gen = { layout: layout, workerSource: workerSource };
+})();
+
+/* ==== src/world/regions.js ==== */
+/* NO RULES — world/regions.js
+   The five regions of NEW ZERO and the single continuous height field that
+   stitches them into one open world. Each region owns its palette, terrain
+   shape, prop mix, weather and spawn points. */
+(function () {
+  'use strict';
+  const NR = (window.NR = window.NR || {});
+  const U = NR.util;
+
+  /* Region layout on the world plane (metres). World spans roughly 2.6 x 2.6 km. */
+  const REGIONS = [
+    {
+      id: 'zero-center', name: 'ZERO CENTER', cx: 0, cz: 0, radius: 620,
+      flat: true, groundY: 0, water: null,
+      palette: { ground: 'asphalt', accent: 0x37f2d0, fog: 0x9fc4d8, sky: 0x8fc4e8 },
+      props: { buildings: 0.9, trees: 0.35, rocks: 0.1, lamps: 0.9, cars: 0.8, peds: 1.0, parks: 0.5 },
+      weather: 'clear', ambience: 'city',
+      blurb: 'Neon city. Towers, shops, parks, car parks, interiors you can walk into.'
+    },
+    {
+      id: 'skyland', name: 'SKYLAND', cx: -1250, cz: -520, radius: 520,
+      flat: false, groundY: -120, water: null,
+      palette: { ground: 'grass', accent: 0x9bd7ff, fog: 0xbfe0f5, sky: 0xa9d8f7 },
+      props: { buildings: 0.1, trees: 0.5, rocks: 0.3, lamps: 0.1, cars: 0.05, peds: 0.2, parks: 0.7 },
+      weather: 'clear', ambience: 'wind',
+      blurb: 'Floating islands, rope bridges, waterfalls and jump pads over the void.'
+    },
+    {
+      id: 'lost-dunes', name: 'LOST DUNES', cx: 1250, cz: -520, radius: 560,
+      flat: false, groundY: 0, water: null,
+      palette: { ground: 'sand', accent: 0xffc46b, fog: 0xe8cf9f, sky: 0xf0d9a8 },
+      props: { buildings: 0.05, trees: 0.08, rocks: 0.8, lamps: 0.05, cars: 0.15, peds: 0.05, parks: 0.0 },
+      weather: 'sandstorm', ambience: 'wind',
+      blurb: 'Dunes, canyons, caves, temples, ruins and sandstorms.'
+    },
+    {
+      id: 'under-zero', name: 'UNDER ZERO', cx: 0, cz: 1150, radius: 480,
+      flat: false, groundY: -70, water: null, underground: true,
+      palette: { ground: 'rock', accent: 0x8b6bff, fog: 0x2a2140, sky: 0x1a1428 },
+      props: { buildings: 0.35, trees: 0.0, rocks: 1.0, lamps: 0.5, cars: 0.2, peds: 0.3, parks: 0.0 },
+      weather: 'cave', ambience: 'cave',
+      blurb: 'A buried city of tunnels, stations, labs, secret rooms and puzzles.'
+    },
+    {
+      id: 'fun-island', name: 'FUN ISLAND', cx: 0, cz: -1250, radius: 500,
+      flat: false, groundY: 0, water: 0, ocean: true,
+      palette: { ground: 'sand', accent: 0xff7ab8, fog: 0xa8dcf0, sky: 0x9fd8f5 },
+      props: { buildings: 0.4, trees: 0.4, rocks: 0.1, lamps: 0.5, cars: 0.2, peds: 0.8, parks: 0.8 },
+      weather: 'clear', ambience: 'city',
+      blurb: 'Rides, a race track, mini games, jump ramps and a big wheel.'
+    }
+  ];
+
+  const byId = {};
+  for (const r of REGIONS) byId[r.id] = r;
+
+  /* ---------- terrain ---------- */
+  /* Blend weights so region borders are seamless rather than hard seams. */
+  function regionWeights(x, z) {
+    const w = [];
+    let total = 0;
+    for (const r of REGIONS) {
+      const d = Math.hypot(x - r.cx, z - r.cz);
+      const t = U.clamp(1 - (d - r.radius * 0.55) / (r.radius * 0.85), 0, 1);
+      const weight = t * t * (3 - 2 * t);
+      w.push({ r: r, w: weight });
+      total += weight;
+    }
+    if (total < 1e-4) {
+      // outside every region: use the nearest one at low weight
+      let best = REGIONS[0], bd = 1e9;
+      for (const r of REGIONS) { const d = Math.hypot(x - r.cx, z - r.cz); if (d < bd) { bd = d; best = r; } }
+      return [{ r: best, w: 1 }];
+    }
+    for (const it of w) it.w /= total;
+    return w;
+  }
+
+  /* per-region height contributions */
+  function hZeroCenter(x, z, r) {
+    const d = Math.hypot(x - r.cx, z - r.cz);
+    // flat city plate with a gentle rise toward the edge
+    return 0 + U.smoothstep(r.radius * 0.7, r.radius * 1.05, d) * 6;
+  }
+  function hLostDunes(x, z, r) {
+    const dunes = U.fbm((x + 4000) * 0.0016, (z + 4000) * 0.0016, 4) * 46;
+    const ridge = Math.sin((x * 0.004) + Math.cos(z * 0.003) * 2) * 9;
+    return dunes + ridge - 8;
+  }
+  function hSkyland(x, z, r) {
+    // the region sits over a void: islands are separate platform meshes, the
+    // "ground" here is the low cloud-sea floor far below.
+    return r.groundY - 40 + U.fbm(x * 0.002, z * 0.002, 3) * 12;
+  }
+  function hUnderZero(x, z, r) {
+    const d = Math.hypot(x - r.cx, z - r.cz);
+    const basin = -r.radius * 0.0 - 70 + U.smoothstep(r.radius * 0.5, r.radius, d) * 95;
+    const rough = U.fbm((x + 900) * 0.004, (z - 900) * 0.004, 3) * 9;
+    return basin + rough;
+  }
+  function hFunIsland(x, z, r) {
+    const d = Math.hypot(x - r.cx, z - r.cz);
+    // island: land in the middle, sea floor outside
+    const land = U.smoothstep(r.radius, r.radius * 0.45, d);
+    const hill = U.fbm((x - 300) * 0.0035, (z + 300) * 0.0035, 3) * 16;
+    return U.lerp(-9, 4 + hill, land);
+  }
+
+  const HEIGHT = {
+    'zero-center': hZeroCenter,
+    'skyland': hSkyland,
+    'lost-dunes': hLostDunes,
+    'under-zero': hUnderZero,
+    'fun-island': hFunIsland
+  };
+
+  /* the one height function the whole game uses */
+  function heightAt(x, z) {
+    const ws = regionWeights(x, z);
+    let h = 0;
+    for (const it of ws) {
+      const fn = HEIGHT[it.r.id];
+      h += fn(x, z, it.r) * it.w;
+    }
+    // city smoothing: keep the downtown plate flat so buildings sit level
+    return h;
+  }
+
+  function regionAt(x, z) {
+    const ws = regionWeights(x, z);
+    let best = ws[0];
+    for (const it of ws) if (it.w > best.w) best = it;
+    return best.r;
+  }
+
+  /* surface material key for a point (used for terrain vertex colours) */
+  function surfaceAt(x, z, h, slope) {
+    const r = regionAt(x, z);
+    if (r.id === 'zero-center') return slope > 0.55 ? 'concrete' : 'asphalt';
+    if (r.id === 'lost-dunes') return slope > 0.6 ? 'rock' : 'sand';
+    if (r.id === 'skyland') return slope > 0.6 ? 'rock' : 'grass';
+    if (r.id === 'under-zero') return slope > 0.5 ? 'rock' : 'concreteDark';
+    if (r.id === 'fun-island') return h < 0.6 ? 'sand' : slope > 0.55 ? 'rock' : 'grass';
+    return 'dirt';
+  }
+
+  /* water level at a point, including the FLOOD CITY event */
+  NR.regions = {
+    list: REGIONS, byId: byId, heightAt: heightAt, regionAt: regionAt,
+    surfaceAt: surfaceAt, weights: regionWeights,
+    /* water surface height for swimming tests; -Infinity means "no water" */
+    waterAt(x, z) {
+      const r = regionAt(x, z);
+      let w = r.water === null || r.water === undefined ? -Infinity : r.water;
+      if (NR.norules && NR.norules.floodLevel > -1e8) w = Math.max(w, NR.norules.floodLevel);
+      return w;
+    },
+    /* spawn points per region */
+    spawn(regionId) {
+      const r = byId[regionId] || REGIONS[0];
+      const h = heightAt(r.cx, r.cz);
+      if (regionId === 'skyland') return { x: r.cx, y: h + 58, z: r.cz };
+      return { x: r.cx, y: h + 2.2, z: r.cz + (regionId === 'zero-center' ? 40 : 0) };
+    }
+  };
+})();
+
+/* ==== src/world/props.js ==== */
+/* NO RULES — world/props.js
+   Geometry + material factories, a small geometry merger (keeps draw calls
+   low) and the instancing helpers the chunk builder uses. */
+(function () {
+  'use strict';
+  const NR = (window.NR = window.NR || {});
+  const U = NR.util;
+
+  const materials = new Map();
+  const geoms = new Map();
+
+  function mat(key, opts) {
+    const cacheKey = key + (opts && opts.color !== undefined ? '|' + opts.color : '');
+    let m = materials.get(cacheKey);
+    if (m) return m;
+    const T = NR.textures;
+    const pbr = NR.quality && NR.quality.profile().lightQuality >= 1;
+    const base = { color: 0xffffff, roughness: 0.85, metalness: 0.05 };
+    let texName = null, color = 0xffffff, emissive = 0x000000, emissiveIntensity = 1, transparent = false, opacity = 1;
+    switch (key) {
+      case 'asphalt': texName = 'asphalt'; color = 0x9aa0a8; break;
+      case 'concrete': texName = 'concrete'; color = 0xd6dbe2; break;
+      case 'concreteDark': texName = 'concreteDark'; color = 0xb9bfc7; break;
+      case 'brick': texName = 'brick'; color = 0xffffff; break;
+      case 'glass': texName = 'glass'; color = 0xbfe6ff; transparent = true; opacity = 0.62; base.metalness = 0.5; base.roughness = 0.15; break;
+      case 'windows': color = 0x30343a; emissive = 0xffe6b0; emissiveIntensity = 1.15; break;
+      case 'sand': texName = 'sand'; color = 0xf1dfb8; break;
+      case 'rock': texName = 'rock'; color = 0xcfc4b4; break;
+      case 'grass': texName = 'grass'; color = 0xa9d39a; break;
+      case 'metal': texName = 'metal'; color = 0xdfe6ee; base.metalness = 0.6; base.roughness = 0.4; break;
+      case 'neon': texName = 'neon'; color = 0xffffff; emissive = 0x66ffe0; emissiveIntensity = 1.4; break;
+      case 'tile': texName = 'tile'; color = 0xffffff; break;
+      case 'wood': texName = 'wood'; color = 0xffffff; break;
+      case 'water': texName = 'water'; color = 0x8fd7ff; transparent = true; opacity = 0.78; base.metalness = 0.3; base.roughness = 0.1; break;
+      case 'trunk': color = 0x6b4a2f; break;
+      case 'leaf': color = 0x3f7a3a; break;
+      case 'leafPine': color = 0x2f5f36; break;
+      case 'paint': color = (opts && opts.color) || 0xdd3322; base.metalness = 0.55; base.roughness = 0.35; break;
+      case 'skin': color = 0xe0b48a; break;
+      case 'cloth': color = (opts && opts.color) || 0x3355aa; break;
+      case 'glow': color = (opts && opts.color) || 0x37f2d0; emissive = (opts && opts.color) || 0x37f2d0; emissiveIntensity = 1.6; break;
+      case 'gold': color = (opts && opts.color) || 0xffd24a; emissive = 0x806000; emissiveIntensity = 0.5; base.metalness = 0.8; base.roughness = 0.3; break;
+      default: color = 0xcccccc;
+    }
+    if (opts && opts.color !== undefined) color = opts.color;
+    const params = {
+      color: color, transparent: transparent, opacity: opacity,
+      metalness: base.metalness, roughness: base.roughness,
+      emissive: emissive, emissiveIntensity: emissiveIntensity
+    };
+    if (texName) params.map = T.get(texName);
+    if (pbr) {
+      m = new THREE.MeshStandardMaterial(params);
+    } else {
+      // low-end path: cheaper lighting model, same textures
+      m = new THREE.MeshLambertMaterial({ color: color, map: params.map || null, transparent: transparent, opacity: opacity, emissive: emissive });
+    }
+    m.name = cacheKey;
+    materials.set(cacheKey, m);
+    return m;
+  }
+
+  function disposeMaterials() {
+    for (const m of materials.values()) m.dispose();
+    materials.clear();
+  }
+  function refreshMaterials() {
+    // quality changed: rebuild materials so PBR/lambert switch takes effect
+    const old = Array.from(materials.keys());
+    disposeMaterials();
+    return old;
+  }
+
+  /* ---------- geometry factories (cached, shared) ---------- */
+  function cached(key, factory) {
+    let g = geoms.get(key);
+    if (!g) { g = factory(); geoms.set(key, g); }
+    return g;
+  }
+
+  function box(w, h, d) { return new THREE.BoxGeometry(w, h, d); }
+
+  function buildingGeo(type, w, h, d) {
+    // merged: main body + roof lip; interiors use a hollow variant elsewhere
+    const parts = [];
+    parts.push({ g: box(w, h, d), m: new THREE.Matrix4().makeTranslation(0, h / 2, 0) });
+    if (type === 'tower') {
+      parts.push({ g: box(w * 0.72, h * 0.18, d * 0.72), m: new THREE.Matrix4().makeTranslation(0, h + h * 0.09, 0) });
+      parts.push({ g: box(w * 0.1, h * 0.3, d * 0.1), m: new THREE.Matrix4().makeTranslation(0, h + h * 0.25, 0) });
+    } else if (type === 'shop') {
+      parts.push({ g: box(w * 1.08, 0.5, d * 1.08), m: new THREE.Matrix4().makeTranslation(0, h + 0.25, 0) });
+    } else if (type === 'ruin') {
+      // broken top: a couple of staggered slabs
+      parts.push({ g: box(w * 0.4, h * 0.5, d * 0.4), m: new THREE.Matrix4().makeTranslation(w * 0.2, h + h * 0.25, -d * 0.2) });
+    }
+    return mergeParts(parts);
+  }
+
+  function treeGeo(type) {
+    const parts = [];
+    if (type === 'pine') {
+      parts.push({ g: new THREE.CylinderGeometry(0.22, 0.3, 2.2, 6), m: new THREE.Matrix4().makeTranslation(0, 1.1, 0) });
+      for (let i = 0; i < 3; i++) {
+        const r = 2.1 - i * 0.5, hh = 2.2 - i * 0.3;
+        parts.push({ g: new THREE.ConeGeometry(r, hh, 7), m: new THREE.Matrix4().makeTranslation(0, 2.2 + i * 1.25 + hh / 2, 0) });
+      }
+    } else {
+      parts.push({ g: new THREE.CylinderGeometry(0.26, 0.34, 2.6, 6), m: new THREE.Matrix4().makeTranslation(0, 1.3, 0) });
+      parts.push({ g: new THREE.IcosahedronGeometry(1.9, 0), m: new THREE.Matrix4().makeTranslation(0, 3.6, 0) });
+      parts.push({ g: new THREE.IcosahedronGeometry(1.3, 0), m: new THREE.Matrix4().makeTranslation(0.9, 4.6, 0.4) });
+    }
+    return mergeParts(parts);
+  }
+
+  function treeFarGeo() {
+    return mergeParts([
+      { g: new THREE.CylinderGeometry(0.3, 0.4, 2.4, 4), m: new THREE.Matrix4().makeTranslation(0, 1.2, 0) },
+      { g: new THREE.ConeGeometry(1.9, 3.6, 5), m: new THREE.Matrix4().makeTranslation(0, 4.2, 0) }
+    ]);
+  }
+
+  function rockGeo() {
+    const g = new THREE.IcosahedronGeometry(1, 0);
+    const pos = g.attributes.position;
+    const r = U.rng(17);
+    for (let i = 0; i < pos.count; i++) {
+      const s = 0.72 + r() * 0.6;
+      pos.setXYZ(i, pos.getX(i) * s, pos.getY(i) * s * 0.8, pos.getZ(i) * s);
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function lampGeo() {
+    return mergeParts([
+      { g: new THREE.CylinderGeometry(0.09, 0.12, 6, 5), m: new THREE.Matrix4().makeTranslation(0, 3, 0) },
+      { g: box(0.5, 0.16, 1.5), m: new THREE.Matrix4().makeTranslation(0, 6, 0.6) }
+    ]);
+  }
+
+  function platformGeo() {
+    // an island: a cylinder with a rocky underside
+    const top = new THREE.CylinderGeometry(1, 0.94, 1.2, 10);
+    const under = new THREE.ConeGeometry(0.94, 3.2, 10);
+    return mergeParts([
+      { g: top, m: new THREE.Matrix4().makeTranslation(0, 0, 0) },
+      { g: under, m: new THREE.Matrix4().makeRotationX(Math.PI).multiply(new THREE.Matrix4().makeTranslation(0, 2.1, 0)) }
+    ]);
+  }
+
+  function carGeo(type) {
+    if (type === 'van') {
+      return mergeParts([
+        { g: box(2.1, 1.5, 4.6), m: new THREE.Matrix4().makeTranslation(0, 1.15, 0) },
+        { g: box(1.9, 0.7, 1.5), m: new THREE.Matrix4().makeTranslation(0, 1.95, -1.2) },
+        { g: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0.95, 0.42, 1.4)) },
+        { g: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(-0.95, 0.42, 1.4)) },
+        { g: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0.95, 0.42, -1.4)) },
+        { g: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(-0.95, 0.42, -1.4)) }
+      ]);
+    }
+    return mergeParts([
+      { g: box(1.9, 0.6, 4.2), m: new THREE.Matrix4().makeTranslation(0, 0.72, 0) },
+      { g: box(1.6, 0.55, 1.9), m: new THREE.Matrix4().makeTranslation(0, 1.28, -0.15) },
+      { g: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0.9, 0.38, 1.3)) },
+      { g: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(-0.9, 0.38, 1.3)) },
+      { g: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0.9, 0.38, -1.3)) },
+      { g: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 8), m: new THREE.Matrix4().makeRotationZ(Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(-0.9, 0.38, -1.3)) }
+    ]);
+  }
+
+  function pedGeo() {
+    return mergeParts([
+      { g: new THREE.CapsuleGeometry(0.28, 0.7, 3, 6), m: new THREE.Matrix4().makeTranslation(0, 0.95, 0) },
+      { g: new THREE.SphereGeometry(0.24, 8, 6), m: new THREE.Matrix4().makeTranslation(0, 1.62, 0) },
+      { g: box(0.16, 0.7, 0.16), m: new THREE.Matrix4().makeTranslation(-0.12, 0.35, 0) },
+      { g: box(0.16, 0.7, 0.16), m: new THREE.Matrix4().makeTranslation(0.12, 0.35, 0) }
+    ]);
+  }
+
+  function crateGeo() { return box(1, 1, 1); }
+  function barrierGeo() { return mergeParts([{ g: box(2.2, 0.9, 0.25), m: new THREE.Matrix4().makeTranslation(0, 0.6, 0) }]); }
+  function benchGeo() { return mergeParts([{ g: box(1.8, 0.12, 0.5), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0) }, { g: box(1.8, 0.5, 0.1), m: new THREE.Matrix4().makeTranslation(0, 0.75, -0.2) }]); }
+
+  /* ---------- geometry merge ---------- */
+  function mergeParts(parts) {
+    let total = 0, hasUV = true, hasNormal = true;
+    const prepared = [];
+    for (const p of parts) {
+      const g = p.g.index ? p.g.toNonIndexed() : p.g.clone();
+      g.applyMatrix4(p.m);
+      if (!g.attributes.uv) hasUV = false;
+      if (!g.attributes.normal) hasNormal = false;
+      prepared.push(g);
+      total += g.attributes.position.count;
+    }
+    const pos = new Float32Array(total * 3);
+    const nor = hasNormal ? new Float32Array(total * 3) : null;
+    const uv = hasUV ? new Float32Array(total * 2) : null;
+    let o = 0;
+    for (const g of prepared) {
+      const p = g.attributes.position.array;
+      pos.set(p, o * 3);
+      if (nor && g.attributes.normal) nor.set(g.attributes.normal.array, o * 3);
+      if (uv && g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+      o += g.attributes.position.count;
+      g.dispose();
+    }
+    for (const p of parts) { /* original geos are cached/shared, keep them */ }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (nor) out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (!nor) out.computeVertexNormals();
+    out.computeBoundingSphere();
+    out.computeBoundingBox();
+    return out;
+  }
+
+  /* merge arbitrary geometries already in world space */
+  function mergeGeometries(list) {
+    return mergeParts(list.map(g => ({ g: g, m: new THREE.Matrix4() })));
+  }
+
+  NR.props = {
+    mat: mat, materials: materials, disposeMaterials: disposeMaterials, refreshMaterials: refreshMaterials,
+    box: box, buildingGeo: buildingGeo, treeGeo: treeGeo, treeFarGeo: treeFarGeo, rockGeo: rockGeo,
+    lampGeo: lampGeo, platformGeo: platformGeo, carGeo: carGeo, pedGeo: pedGeo,
+    crateGeo: crateGeo, barrierGeo: barrierGeo, benchGeo: benchGeo,
+    mergeParts: mergeParts, mergeGeometries: mergeGeometries
+  };
+})();
+
+/* ==== src/world/chunk.js ==== */
+/* NO RULES — world/chunk.js
+   One streamed cell of the world: terrain mesh, merged buildings, instanced
+   trees/rocks/lamps, HLOD proxy, colliders. Built from worker layout data,
+   disposed completely when the player leaves. */
+(function () {
+  'use strict';
+  const NR = (window.NR = window.NR || {});
+  const U = NR.util;
+  const P = () => NR.props;
+
+  const SURFACE_COLORS = {
+    asphalt: new THREE.Color(0x9aa1ab), concrete: new THREE.Color(0xc9cfd6),
+    concreteDark: new THREE.Color(0x8b929b), sand: new THREE.Color(0xe8d3a4),
+    rock: new THREE.Color(0xb0a493), grass: new THREE.Color(0x7fae63), dirt: new THREE.Color(0xa08a63)
+  };
+
+  class Chunk {
+    constructor(world, cx, cz, size) {
+      this.world = world; this.cx = cx; this.cz = cz; this.size = size;
+      this.group = new THREE.Group();
+      this.group.name = 'chunk_' + cx + '_' + cz;
+      this.built = false; this.disposed = false;
+      this.colliders = [];
+      this.lodMeshes = [];      // {near, far, radius}
+      this.farProxy = null;
+      this.visible = true; this.occluded = false; this._occTimer = 0;
+      this.center = new THREE.Vector3(cx * size + size / 2, 0, cz * size + size / 2);
+      this.bounds = new THREE.Box3();
+      this.terrain = null;
+      this.stats = { triangles: 0, draws: 0 };
+    }
+
+    /* ---------- terrain ---------- */
+    buildTerrain(segments) {
+      const size = this.size, cx = this.cx, cz = this.cz;
+      const geo = new THREE.PlaneGeometry(size, size, segments, segments);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const ox = cx * size + size / 2, oz = cz * size + size / 2;
+      const c = new THREE.Color();
+      let minY = 1e9, maxY = -1e9;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) + ox, z = pos.getZ(i) + oz;
+        const h = NR.regions.heightAt(x, z);
+        pos.setY(i, h);
+        minY = Math.min(minY, h); maxY = Math.max(maxY, h);
+        const slope = 0; // filled below
+        c.setHex(0x777777);
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      // second pass: surface colour by slope (needs neighbour heights)
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) + ox, z = pos.getZ(i) + oz;
+        const h = pos.getY(i);
+        const hx = NR.regions.heightAt(x + 3, z), hz = NR.regions.heightAt(x, z + 3);
+        const slope = Math.min(1, (Math.abs(hx - h) + Math.abs(hz - h)) / 6);
+        const key = NR.regions.surfaceAt(x, z, h, slope);
+        const col = SURFACE_COLORS[key] || SURFACE_COLORS.dirt;
+        // the surface texture carries the albedo, so the vertex colour is a
+        // light tint (normalised to 1.0) plus per-vertex variation
+        const m = Math.max(col.r, col.g, col.b) || 1;
+        const shade = 0.86 + U.hash2(i, 7) * 0.28;
+        colors[i * 3] = (col.r / m) * shade; colors[i * 3 + 1] = (col.g / m) * shade; colors[i * 3 + 2] = (col.b / m) * shade;
+      }
+      geo.translate(ox, 0, oz);
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      const regionId = NR.regions.regionAt(ox, oz).id;
+      const texName = regionId === 'zero-center' ? 'asphalt' : regionId === 'lost-dunes' ? 'sand'
+        : regionId === 'skyland' ? 'grass' : regionId === 'under-zero' ? 'rock' : 'sand';
+      const map = NR.textures.get(texName).clone();
+      map.needsUpdate = true;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(size / 9, size / 9);
+      const matParams = { vertexColors: true, map: map };
+      const mat = (NR.quality.profile().lightQuality >= 1)
+        ? new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0.02 }, matParams))
+        : new THREE.MeshLambertMaterial(matParams);
+      this._ownMap = map;
+      this.terrain = new THREE.Mesh(geo, mat);
+      this.terrain.receiveShadow = true;
+      this.terrain.name = 'terrain';
+      this.group.add(this.terrain);
+      this.terrainMinY = minY; this.terrainMaxY = maxY;
+      return this.terrain;
+    }
+
+    /* ---------- full build from layout ---------- */
+    build(layout, profile) {
+      if (this.built) return;
+      const density = profile.density;
+      const seg = profile.name === 'LOW' ? 8 : profile.name === 'MEDIUM' ? 12 : profile.name === 'HIGH' ? 18 : 24;
+      this.buildTerrain(seg);
+
+      const ox = this.cx * this.size, oz = this.cz * this.size;
+      const groundAt = (lx, lz) => NR.regions.heightAt(ox + lx, oz + lz);
+
+      /* ---- buildings (merged, with hollow interiors) ---- */
+      const facadeParts = [], interiorParts = [], farParts = [], windowParts = [];
+      for (const b of layout.buildings) {
+        const gx = ox + b.x, gz = oz + b.z;
+        const gy = groundAt(b.x, b.z);
+        const m = new THREE.Matrix4();
+        const rot = new THREE.Matrix4().makeRotationY(b.rot);
+        if (b.interior) {
+          // hollow shell: floor + four walls with a door gap on +Z
+          const t = 0.6;
+          const wallH = Math.min(b.h, 6);
+          interiorParts.push({ g: P().box(b.w, 0.4, b.d), m: new THREE.Matrix4().makeTranslation(gx, gy + 0.2, gz) });
+          interiorParts.push({ g: P().box(b.w, wallH, t), m: new THREE.Matrix4().makeTranslation(gx, gy + wallH / 2, gz - b.d / 2) });
+          interiorParts.push({ g: P().box(t, wallH, b.d), m: new THREE.Matrix4().makeTranslation(gx - b.w / 2, gy + wallH / 2, gz) });
+          interiorParts.push({ g: P().box(t, wallH, b.d), m: new THREE.Matrix4().makeTranslation(gx + b.w / 2, gy + wallH / 2, gz) });
+          // front wall split around the doorway
+          const doorW = 2.4;
+          const sideW = (b.w - doorW) / 2;
+          interiorParts.push({ g: P().box(sideW, wallH, t), m: new THREE.Matrix4().makeTranslation(gx - b.w / 2 + sideW / 2, gy + wallH / 2, gz + b.d / 2) });
+          interiorParts.push({ g: P().box(sideW, wallH, t), m: new THREE.Matrix4().makeTranslation(gx + b.w / 2 - sideW / 2, gy + wallH / 2, gz + b.d / 2) });
+          interiorParts.push({ g: P().box(doorW, wallH - 2.6, t), m: new THREE.Matrix4().makeTranslation(gx, gy + 2.6 + (wallH - 2.6) / 2, gz + b.d / 2) });
+          if (b.h > wallH) facadeParts.push({ g: P().buildingGeo(b.type, b.w, b.h - wallH, b.d), m: rot.clone().setPosition(gx, gy + wallH, gz) });
+          // colliders per wall
+          this._addBox(gx, gz, b.w, b.d, gy - 1, gy + wallH, { minX: gx - b.w / 2, maxX: gx + b.w / 2, minZ: gz - b.d / 2, maxZ: gz + b.d / 2 }, 'walls');
+          // interior is walkable: keep a solid collider only for the walls ring
+          this._addWallColliders(gx, gz, b.w, b.d, gy, wallH);
+        } else {
+          facadeParts.push({ g: P().buildingGeo(b.type, b.w, b.h, b.d), m: rot.clone().setPosition(gx, gy, gz) });
+          this._addBox(gx, gz, b.w, b.d, gy - 2, gy + b.h, null, 'building');
+        }
+        // HLOD proxy box (one flat box per building)
+        farParts.push({ g: P().box(b.w, b.h, b.d), m: new THREE.Matrix4().makeTranslation(gx, gy + b.h / 2, gz) });
+        // windows: instanced quads on the +Z and -Z faces
+        if (profile.name !== 'LOW' && b.h > 6) {
+          const floors = Math.min(18, Math.floor(b.h / 3.2));
+          const cols = Math.min(5, Math.max(1, Math.floor(b.w / 2.6)));
+          for (let f = 1; f < floors; f++) {
+            for (let cI = 0; cI < cols; cI++) {
+              if (U.hash2(b.seed + f * 31, cI) < 0.28) continue;
+              const wx = gx - b.w / 2 + (cI + 0.5) * (b.w / cols);
+              const wy = gy + f * 3.2 + 1.4;
+              windowParts.push([wx, wy, gz + b.d / 2 + 0.06, 0]);
+              if (U.hash2(b.seed + f * 17, cI + 5) > 0.55) windowParts.push([wx, wy, gz - b.d / 2 - 0.06, Math.PI]);
+            }
+          }
+        }
+      }
+
+      if (facadeParts.length) {
+        const geo = P().mergeParts(facadeParts);
+        const mesh = new THREE.Mesh(geo, P().mat('concrete'));
+        mesh.castShadow = profile.shadow.enabled; mesh.receiveShadow = true;
+        mesh.name = 'buildings';
+        this.group.add(mesh);
+        this._own(geo);
+      }
+      if (interiorParts.length) {
+        const geo = P().mergeParts(interiorParts);
+        const mesh = new THREE.Mesh(geo, P().mat('brick'));
+        mesh.castShadow = profile.shadow.enabled; mesh.receiveShadow = true;
+        mesh.name = 'interiors';
+        this.group.add(mesh);
+        this._own(geo);
+      }
+      if (farParts.length) {
+        const geo = P().mergeParts(farParts);
+        this.farProxy = new THREE.Mesh(geo, P().mat('concreteDark'));
+        this.farProxy.name = 'hlod';
+        this.farProxy.visible = false;
+        this.group.add(this.farProxy);
+        this._own(geo);
+      }
+      if (windowParts.length) {
+        const quad = new THREE.PlaneGeometry(1.1, 1.6);
+        const inst = new THREE.InstancedMesh(quad, P().mat('windows'), windowParts.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+        for (let i = 0; i < windowParts.length; i++) {
+          const w = windowParts[i];
+          q.setFromEuler(new THREE.Euler(0, w[3], 0));
+          v.set(w[0], w[1], w[2]);
+          m4.compose(v, q, s);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.name = 'windows';
+        inst.frustumCulled = true;
+        this.group.add(inst);
+        this._own(quad);
+      }
+
+      /* ---- trees (instanced near + far LOD) ---- */
+      if (layout.trees.length) {
+        const near = new THREE.InstancedMesh(P().treeGeo('round'), P().mat('leaf'), layout.trees.length);
+        const far = new THREE.InstancedMesh(P().treeFarGeo(), P().mat('leafPine'), layout.trees.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        for (let i = 0; i < layout.trees.length; i++) {
+          const t = layout.trees[i];
+          const gy = t.onPlatform !== undefined ? t.onPlatform : groundAt(t.x, t.z);
+          v.set(ox + t.x, gy, oz + t.z);
+          sc.set(t.s, t.s, t.s);
+          q.setFromEuler(new THREE.Euler(0, U.hash2(i, 3) * 6.28, 0));
+          m4.compose(v, q, sc);
+          near.setMatrixAt(i, m4); far.setMatrixAt(i, m4);
+          if (t.s > 1.4) this._addBox(ox + t.x, oz + t.z, 1.2, 1.2, gy - 1, gy + 3 * t.s, null, 'tree');
+        }
+        near.instanceMatrix.needsUpdate = true; far.instanceMatrix.needsUpdate = true;
+        near.castShadow = profile.shadow.enabled; far.castShadow = false;
+        near.name = 'trees_near'; far.name = 'trees_far';
+        far.visible = false;
+        this.group.add(near); this.group.add(far);
+        this.lodMeshes.push({ near: near, far: far, radius: 150 });
+        this._own(near.geometry); this._own(far.geometry);
+      }
+
+      /* ---- rocks ---- */
+      if (layout.rocks.length) {
+        const inst = new THREE.InstancedMesh(P().rockGeo(), P().mat('rock'), layout.rocks.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        for (let i = 0; i < layout.rocks.length; i++) {
+          const r = layout.rocks[i];
+          const gy = groundAt(r.x, r.z);
+          v.set(ox + r.x, gy + r.s * 0.35, oz + r.z);
+          sc.set(r.s, r.s * 0.8, r.s);
+          q.setFromEuler(new THREE.Euler(0, r.ry, 0));
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+          if (r.s > 1.3) this._addBox(ox + r.x, oz + r.z, r.s * 1.6, r.s * 1.6, gy - 1, gy + r.s * 0.9, null, 'rock');
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.castShadow = profile.shadow.enabled; inst.receiveShadow = true;
+        inst.name = 'rocks';
+        this.group.add(inst);
+        this._own(inst.geometry);
+      }
+
+      /* ---- lamps ---- */
+      if (layout.lamps.length) {
+        const inst = new THREE.InstancedMesh(P().lampGeo(), P().mat('metal'), layout.lamps.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+        for (let i = 0; i < layout.lamps.length; i++) {
+          const l = layout.lamps[i];
+          v.set(ox + l.x, groundAt(l.x, l.z), oz + l.z);
+          q.setFromEuler(new THREE.Euler(0, U.hash2(i, 11) * 6.28, 0));
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.name = 'lamps';
+        this.group.add(inst);
+        this._own(inst.geometry);
+      }
+
+      /* ---- street props ---- */
+      if (layout.props.length) {
+        const byType = { crate: [], barrier: [], bench: [] };
+        for (const p of layout.props) (byType[p.type] || byType.crate).push(p);
+        for (const key in byType) {
+          const arr = byType[key];
+          if (!arr.length) continue;
+          const geo = key === 'crate' ? P().crateGeo() : key === 'barrier' ? P().barrierGeo() : P().benchGeo();
+          const inst = new THREE.InstancedMesh(geo, P().mat(key === 'crate' ? 'wood' : key === 'barrier' ? 'metal' : 'wood'), arr.length);
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+          for (let i = 0; i < arr.length; i++) {
+            const p = arr[i];
+            const gy = groundAt(p.x, p.z);
+            v.set(ox + p.x, gy, oz + p.z);
+            q.setFromEuler(new THREE.Euler(0, p.rot, 0));
+            m4.compose(v, q, sc);
+            inst.setMatrixAt(i, m4);
+            if (key === 'crate') this._addBox(ox + p.x, oz + p.z, 1, 1, gy - 0.5, gy + 1, null, 'prop');
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          inst.name = 'props_' + key;
+          inst.castShadow = profile.shadow.enabled;
+          this.group.add(inst);
+          this._own(geo);
+        }
+      }
+
+      /* ---- sky islands / ride platforms ---- */
+      if (layout.platforms.length) {
+        const inst = new THREE.InstancedMesh(P().platformGeo(), P().mat('grass'), layout.platforms.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        for (let i = 0; i < layout.platforms.length; i++) {
+          const p = layout.platforms[i];
+          v.set(ox + p.x, p.y, oz + p.z);
+          sc.set(p.r, 1, p.r);
+          q.setFromEuler(new THREE.Euler(0, U.hash2(i, 19) * 6.28, 0));
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+          this._addBox(ox + p.x, oz + p.z, p.r * 1.6, p.r * 1.6, p.y - 2.4, p.y + 0.6, null, 'platform');
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.name = 'platforms';
+        inst.receiveShadow = true; inst.castShadow = profile.shadow.enabled;
+        this.group.add(inst);
+        this._own(inst.geometry);
+      }
+
+      /* ---- jump pads ---- */
+      if (layout.pads.length) {
+        const geo = new THREE.CylinderGeometry(1, 1, 0.25, 12);
+        const inst = new THREE.InstancedMesh(geo, P().mat('glow', { color: 0x37f2d0 }), layout.pads.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+        for (let i = 0; i < layout.pads.length; i++) {
+          const p = layout.pads[i];
+          v.set(ox + p.x, p.y, oz + p.z);
+          sc.set(p.r, 1, p.r);
+          m4.compose(v, q, sc);
+          inst.setMatrixAt(i, m4);
+          this.world.jumpPads.push({ x: ox + p.x, y: p.y, z: oz + p.z, r: p.r });
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.name = 'pads';
+        this.group.add(inst);
+        this._own(geo);
+      }
+
+      /* ---- roads (terrain-following strips) ---- */
+      if (layout.roads.length) {
+        const verts = [], uvs = [], idx = [];
+        let vi = 0;
+        for (const r of layout.roads) {
+          const steps = Math.max(2, Math.floor(r.len / 6));
+          for (let s = 0; s < steps; s++) {
+            const t0 = s / steps, t1 = (s + 1) / steps;
+            const along = r.rot === 0 ? 'z' : 'x';
+            const p0 = along === 'z' ? { x: r.x, z: r.z - r.len / 2 + t0 * r.len } : { x: r.x - r.len / 2 + t0 * r.len, z: r.z };
+            const p1 = along === 'z' ? { x: r.x, z: r.z - r.len / 2 + t1 * r.len } : { x: r.x - r.len / 2 + t1 * r.len, z: r.z };
+            const hw = r.w / 2;
+            const quad = along === 'z'
+              ? [[p0.x - hw, p0.z], [p0.x + hw, p0.z], [p1.x + hw, p1.z], [p1.x - hw, p1.z]]
+              : [[p0.x, p0.z - hw], [p1.x, p1.z - hw], [p1.x, p1.z + hw], [p0.x, p0.z + hw]];
+            for (const q of quad) {
+              const gx = ox + q[0], gz = oz + q[1];
+              verts.push(gx, NR.regions.heightAt(gx, gz) + 0.08, gz);
+              uvs.push((q[0]) / 8, (q[1]) / 8);
+            }
+            idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+            vi += 4;
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, P().mat('asphalt'));
+        mesh.name = 'roads'; mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this._own(geo);
+      }
+
+      /* ---- neon point lights (quality gated, capped) ---- */
+      this.lights = [];
+      if (profile.lightQuality >= 2 && layout.lights.length) {
+        const n = Math.min(3, layout.lights.length);
+        for (let i = 0; i < n; i++) {
+          const l = layout.lights[i];
+          const pl = new THREE.PointLight(l.color, l.intensity * 12, 40, 2);
+          pl.position.set(ox + l.x, l.y, oz + l.z);
+          this.group.add(pl);
+          this.lights.push(pl);
+        }
+      }
+
+      this.bounds.setFromObject(this.group);
+      this.built = true;
+      this.group.visible = this.visible;
+      return this;
+    }
+
+    /* ---------- collider helpers ---------- */
+    _addBox(gx, gz, w, d, y0, y1, _unused, kind) {
+      const box = {
+        minX: gx - w / 2, maxX: gx + w / 2, minZ: gz - d / 2, maxZ: gz + d / 2,
+        minY: y0, maxY: y1, kind: kind || 'building', chunk: this
+      };
+      NR.spatial.world.insert(box);
+      this.colliders.push(box);
+      return box;
+    }
+    _addWallColliders(gx, gz, w, d, gy, wallH) {
+      const t = 0.7;
+      const boxes = [
+        { minX: gx - w / 2, maxX: gx + w / 2, minZ: gz - d / 2 - t / 2, maxZ: gz - d / 2 + t / 2 },
+        { minX: gx - w / 2 - t / 2, maxX: gx - w / 2 + t / 2, minZ: gz - d / 2, maxZ: gz + d / 2 },
+        { minX: gx + w / 2 - t / 2, maxX: gx + w / 2 + t / 2, minZ: gz - d / 2, maxZ: gz + d / 2 }
+      ];
+      for (const b of boxes) {
+        b.minY = gy - 1; b.maxY = gy + wallH; b.kind = 'wall'; b.chunk = this;
+        NR.spatial.world.insert(b);
+        this.colliders.push(b);
+      }
+    }
+    _own(geometry) { (this._owned = this._owned || []).push(geometry); }
+
+    /* ---------- per-frame LOD / culling ---------- */
+    update(dt, camPos, frustum, viewDist, lodFar) {
+      if (!this.built) return;
+      const dist = this.center.distanceTo(camPos);
+      this.distance = dist;
+      // distance culling: whole chunk off when beyond the quality view distance
+      const inRange = dist < viewDist + this.size;
+      let vis = inRange;
+      if (vis && frustum) vis = frustum.intersectsBox(this.bounds);
+      if (vis && this.farProxy && dist > viewDist * 0.75) {
+        // HLOD: beyond 75% of the view distance, swap detailed buildings for the proxy
+        this.farProxy.visible = true;
+        for (const m of this.group.children) {
+          if (m.name === 'buildings' || m.name === 'interiors' || m.name === 'windows') m.visible = false;
+        }
+      } else if (this.farProxy) {
+        this.farProxy.visible = false;
+        for (const m of this.group.children) {
+          if (m.name === 'buildings' || m.name === 'interiors' || m.name === 'windows') m.visible = true;
+        }
+      }
+      // LOD meshes: near/far swap with hysteresis
+      for (const lod of this.lodMeshes) {
+        const nearOn = dist < lod.radius;
+        lod.near.visible = nearOn;
+        lod.far.visible = !nearOn;
+      }
+      this.group.visible = vis;
+      this.visible = vis;
+    }
+
+    dispose() {
+      if (this.disposed) return;
+      this.disposed = true;
+      for (const c of this.colliders) NR.spatial.world.remove(c);
+      this.colliders.length = 0;
+      for (const g of (this._owned || [])) g.dispose();
+      if (this._ownMap) { this._ownMap.dispose(); this._ownMap = null; }
+      this._owned = [];
+      this.group.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+        if (o.material && o.material.dispose && o.material.userData && o.material.userData.owned) o.material.dispose();
+      });
+      if (this.group.parent) this.group.parent.remove(this.group);
+      this.built = false;
+      this.lodMeshes.length = 0;
+    }
+  }
+
+  NR.Chunk = Chunk;
+})();
