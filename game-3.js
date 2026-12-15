@@ -771,6 +771,18 @@
         L.torso.rotation.x = U.clamp(-s.vel.y * 0.02, -0.3, 0.3);
         return;
       }
+      if (!moving && s.onGround) {
+        // idle: breathing and a slow arm sway
+        const b = Math.sin(t * 1.6) * 0.5 + 0.5;
+        L.torso.position.y = 1.22 + b * 0.012;
+        L.torso.rotation.x = U.damp(L.torso.rotation.x, 0.02, 6, dt);
+        L.armL.rotation.x = U.damp(L.armL.rotation.x, Math.sin(t * 1.2) * 0.05, 6, dt);
+        L.armR.rotation.x = U.damp(L.armR.rotation.x, -Math.sin(t * 1.2) * 0.05, 6, dt);
+        L.legL.rotation.x = U.damp(L.legL.rotation.x, 0, 8, dt);
+        L.legR.rotation.x = U.damp(L.legR.rotation.x, 0, 8, dt);
+        if (L.shinL) { L.shinL.rotation.x = U.damp(L.shinL.rotation.x, 0, 8, dt); L.shinR.rotation.x = U.damp(L.shinR.rotation.x, 0, 8, dt); }
+        return;
+      }
       const stride = U.clamp(speed / 9, 0, 1);
       const phase = (this._phase = (this._phase || 0) + dt * (4 + speed * 1.7));
       const swing = Math.sin(phase) * (0.15 + stride * 0.95);
