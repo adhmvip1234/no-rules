@@ -533,9 +533,9 @@
     brick(size) {
       const { c, g } = mk(size);
       g.fillStyle = '#b98f79'; g.fillRect(0, 0, size, size);
-      const bh = size / 8, bw = size / 4;
-      for (let row = 0; row < 8; row++) {
-        for (let col = -1; col < 5; col++) {
+      const bh = size / 16, bw = size / 6;
+      for (let row = 0; row < 16; row++) {
+        for (let col = -1; col < 7; col++) {
           const off = (row % 2) * bw * 0.5;
           const v = 120 + Math.random() * 40;
           g.fillStyle = 'rgb(' + (v + 30) + ',' + (v - 20) + ',' + (v - 35) + ')';
