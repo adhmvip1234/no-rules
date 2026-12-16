@@ -876,7 +876,7 @@
       const groundAt = (lx, lz) => NR.regions.heightAt(ox + lx, oz + lz);
 
       /* ---- buildings (merged, with hollow interiors) ---- */
-      const facadeParts = { concrete: [], brick: [], glass: [], stone: [], trim: [] };
+      const facadeParts = { concrete: [], brick: [], glass: [], stone: [], trim: [], awning: [], sign: [] };
       const interiorParts = [], farParts = [], windowParts = [], bandParts = [];
       const matKeyFor = (type) => type === 'tower' ? 'glass' : type === 'shop' ? 'brick' : type === 'ruin' ? 'stone' : 'concrete';
       for (const b of layout.buildings) {
@@ -910,11 +910,19 @@
             // plinth at the base and a cornice at the roof line give the box real depth
             facadeParts.trim.push({ g: P().box(b.w + 0.5, 1.1, b.d + 0.5), m: new THREE.Matrix4().makeTranslation(gx, gy + 0.55, gz) });
             facadeParts.trim.push({ g: P().box(b.w + 0.7, 0.45, b.d + 0.7), m: new THREE.Matrix4().makeTranslation(gx, gy + b.h - 0.22, gz) });
-            // ground-floor shopfront glazing on the two long faces
+            // ground-floor shopfront glazing, awning and a lit sign on the two long faces
             if (b.type !== 'tower' && b.h > 6) {
               const glass = P().box(b.w * 0.86, 2.4, 0.12);
               facadeParts.glass.push({ g: glass, m: new THREE.Matrix4().makeTranslation(gx, gy + 1.9, gz + b.d / 2 + 0.06) });
               facadeParts.glass.push({ g: glass, m: new THREE.Matrix4().makeTranslation(gx, gy + 1.9, gz - b.d / 2 - 0.06) });
+              if (b.type === 'shop' || b.h < 14) {
+                const awn = P().box(b.w * 0.9, 0.22, 1.5);
+                facadeParts.awning.push({ g: awn, m: new THREE.Matrix4().makeTranslation(gx, gy + 3.35, gz + b.d / 2 + 0.75) });
+                facadeParts.awning.push({ g: awn, m: new THREE.Matrix4().makeTranslation(gx, gy + 3.35, gz - b.d / 2 - 0.75) });
+                const sign = P().box(1.5, 0.7, 0.18);
+                facadeParts.sign.push({ g: sign, m: new THREE.Matrix4().makeTranslation(gx, gy + 3.95, gz + b.d / 2 + 0.16) });
+                facadeParts.sign.push({ g: sign, m: new THREE.Matrix4().makeTranslation(gx, gy + 3.95, gz - b.d / 2 - 0.16) });
+              }
             }
           }
         }
@@ -957,7 +965,7 @@
         const parts = facadeParts[key];
         if (!parts.length) continue;
         const geo = P().mergeParts(parts);
-        const mesh = new THREE.Mesh(geo, P().mat(key === 'glass' ? 'glassDark' : key === 'brick' ? 'brick' : key === 'stone' ? 'rock' : key === 'trim' ? 'concreteDark' : 'concrete'));
+        const mesh = new THREE.Mesh(geo, P().mat(key === 'glass' ? 'glassDark' : key === 'brick' ? 'brick' : key === 'stone' ? 'rock' : key === 'trim' ? 'concreteDark' : key === 'awning' ? 'paint' : key === 'sign' ? 'neon' : 'concrete'));
         mesh.castShadow = profile.shadow.enabled; mesh.receiveShadow = true;
         mesh.name = 'buildings';
         this.group.add(mesh);
@@ -1283,6 +1291,22 @@
             const o0 = side * (hw + 0.2), o1 = side * (hw + 2.6);
             if (alongX) pushWalk(r.x - half, r.z + o0, r.x + half, r.z + o1);
             else pushWalk(r.x + o0, r.z - half, r.x + o1, r.z + half);
+          }
+          // zebra crossings where this road meets the perpendicular streets
+          const csz = this.size;
+          // crossings sit where the perpendicular street crosses this road
+          const cbase = alongX ? ox : oz;
+          const g0 = Math.floor(cbase / 40) * 40;
+          for (let g = g0; g <= cbase + csz + 40; g += 40) {
+            const gl = g - cbase;
+            for (const side of [-1, 1]) {
+              for (let k = 0; k < 4; k++) {
+                const c0 = gl + side * (hw + 1.8 + k * 1.15);
+                if (c0 < -4 || c0 > csz + 4) continue;
+                if (alongX) pushMark(c0, r.z - hw + 0.5, c0 + 0.6, r.z + hw - 0.5);
+                else pushMark(r.x - hw + 0.5, c0, r.x + hw - 0.5, c0 + 0.6);
+              }
+            }
           }
           const dashLen = 3.2, gap = 4.6, w = 0.18;
           for (let d = -half + 2; d < half - dashLen; d += dashLen + gap) {
