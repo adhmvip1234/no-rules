@@ -929,8 +929,13 @@
         // lit horizontal window bands on towers: reads as office floors from a distance
         if (b.type === 'tower' && profile.name !== 'LOW') {
           const bands = Math.min(14, Math.floor(b.h / 4.2));
+          const ledge = P().box(b.w + 0.34, 0.14, b.d + 0.34);
           for (let f = 1; f <= bands; f++) {
             const by = gy + f * 4.2;
+            // a dark floor rim so the tower reads as stacked floors up close
+            facadeParts.trim.push({ g: ledge, m: new THREE.Matrix4().makeTranslation(gx, by - 0.32, gz) });
+            // not every floor is lit: leave some bands dark per building
+            if (U.hash2(b.seed + f * 41, 3) < 0.22) continue;
             bandParts.push([gx, by, gz + b.d / 2 + 0.07, 0, b.w * 0.92]);
             bandParts.push([gx, by, gz - b.d / 2 - 0.07, Math.PI, b.w * 0.92]);
             bandParts.push([gx + b.w / 2 + 0.07, by, gz, Math.PI / 2, b.d * 0.92]);
