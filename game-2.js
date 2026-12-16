@@ -189,6 +189,32 @@
       }
     }
 
+    /* ---- hero landmarks: one landmark set at each region centre ---- */
+    const midLX = ox + size / 2, midLZ = oz + size / 2;
+    if (true) {
+      // stand the landmark a little ahead of the region spawn so it frames the view,
+      // clamped inside the chunk when the centre lands on a chunk edge
+      // the landmark stands ~85m from the region spawn; whichever chunk owns that
+      // point builds it, so it is never cut off at a chunk edge
+      const lx = regionCx - ox, lz = regionCz - oz - 44;
+      const inside = (x, z) => x > 8 && x < size - 8 && z > 8 && z < size - 8;
+      if (isDunes) {
+        const py = [[0, 0, 2.2], [34, 22, 1.2], [-30, 30, 0.9]];
+        for (const p of py) { const x = lx + p[0], z = lz + p[1]; if (inside(x, z)) out.props.push({ x: x, z: z, type: 'pyramid', rot: 0, s: p[2] }); }
+      } else if (isFun) {
+        if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'wheel', rot: 0 });
+      } else if (isUnder) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const x = lx + Math.cos(a) * 22, z = lz + Math.sin(a) * 22;
+          if (inside(x, z)) out.props.push({ x: x, z: z, type: 'pillar', rot: 0 });
+        }
+        if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'obelisk', rot: 0 });
+      } else if (isCity) {
+        if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'obelisk', rot: 0 });
+      }
+    }
+
     /* ---- street lamps along roads ---- */
     if (isCity || isFun || isUnder) {
       for (let i = 0; i < 6; i++) {
@@ -643,6 +669,54 @@
       { g: box(2.6, 0.1, 0.45), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0.1) }
     ]);
   }
+  /* ---- hero landmarks (unit size, scaled per instance) ---- */
+  function pyramidGeo() {
+    const g = new THREE.ConeGeometry(0.5, 1, 4, 1);
+    g.translate(0, 0.5, 0);
+    g.rotateY(Math.PI / 4);
+    return g;
+  }
+  function wheelGeo() {
+    const parts = [];
+    const R = 13;
+    const ring = new THREE.TorusGeometry(R, 0.55, 6, 28);
+    parts.push({ g: ring, m: new THREE.Matrix4().makeTranslation(0, R + 8, 0) });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const spoke = box(0.35, R, 0.35);
+      const m = new THREE.Matrix4().makeRotationZ(a);
+      m.setPosition(Math.sin(a) * R / 2, R + 8 + Math.cos(a) * R / 2, 0);
+      parts.push({ g: spoke, m: m });
+      const cabin = box(2.6, 2.2, 2.2);
+      parts.push({ g: cabin, m: new THREE.Matrix4().makeTranslation(Math.sin(a) * R, R + 8 + Math.cos(a) * R, 0) });
+    }
+    const hub = new THREE.CylinderGeometry(1.2, 1.2, 2.2, 10); hub.rotateX(Math.PI / 2);
+    parts.push({ g: hub, m: new THREE.Matrix4().makeTranslation(0, R + 8, 0) });
+    for (const sx of [-1, 1]) {
+      const leg = box(0.9, R + 8, 0.9);
+      parts.push({ g: leg, m: new THREE.Matrix4().makeTranslation(sx * (R - 2), (R + 8) / 2, 0) });
+    }
+    const base = box(2 * R + 4, 0.8, 8);
+    parts.push({ g: base, m: new THREE.Matrix4().makeTranslation(0, 0.4, 0) });
+    return mergeParts(parts);
+  }
+  function pillarGeo() {
+    const shaft = new THREE.CylinderGeometry(1.1, 1.3, 11, 8);
+    const cap = box(3, 0.7, 3);
+    return mergeParts([
+      { g: shaft, m: new THREE.Matrix4().makeTranslation(0, 5.5, 0) },
+      { g: cap, m: new THREE.Matrix4().makeTranslation(0, 11.3, 0) }
+    ]);
+  }
+  function obeliskGeo() {
+    const body = new THREE.ConeGeometry(2.4, 26, 4);
+    body.translate(0, 13, 0);
+    body.rotateY(Math.PI / 4);
+    return mergeParts([
+      { g: box(7, 1.2, 7), m: new THREE.Matrix4().makeTranslation(0, 0.6, 0) },
+      { g: body, m: new THREE.Matrix4().makeTranslation(0, 1.2, 0) }
+    ]);
+  }
   function crateGeo() { return box(1, 1, 1); }
   function barrierGeo() { return mergeParts([{ g: box(2.2, 0.9, 0.25), m: new THREE.Matrix4().makeTranslation(0, 0.6, 0) }]); }
   function benchGeo() { return mergeParts([{ g: box(1.8, 0.12, 0.5), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0) }, { g: box(1.8, 0.5, 0.1), m: new THREE.Matrix4().makeTranslation(0, 0.75, -0.2) }]); }
@@ -693,6 +767,7 @@
     lampGeo: lampGeo, platformGeo: platformGeo, carGeo: carGeo, pedGeo: pedGeo,
     crateGeo: crateGeo, barrierGeo: barrierGeo, benchGeo: benchGeo,
     planterGeo: planterGeo, kioskGeo: kioskGeo, busStopGeo: busStopGeo,
+    pyramidGeo: pyramidGeo, wheelGeo: wheelGeo, pillarGeo: pillarGeo, obeliskGeo: obeliskGeo,
     mergeParts: mergeParts, mergeGeometries: mergeGeometries
   };
 })();
@@ -1057,15 +1132,19 @@
 
       /* ---- street props ---- */
       if (layout.props.length) {
-        const byType = { crate: [], barrier: [], bench: [], planter: [], kiosk: [], busstop: [] };
+        const byType = { crate: [], barrier: [], bench: [], planter: [], kiosk: [], busstop: [], pyramid: [], wheel: [], pillar: [], obelisk: [] };
         for (const p of layout.props) (byType[p.type] || byType.crate).push(p);
         for (const key in byType) {
           const arr = byType[key];
           if (!arr.length) continue;
           const geo = key === 'crate' ? P().crateGeo() : key === 'barrier' ? P().barrierGeo()
             : key === 'bench' ? P().benchGeo() : key === 'planter' ? P().planterGeo()
-            : key === 'kiosk' ? P().kioskGeo() : P().busStopGeo();
-          const matKey = key === 'crate' || key === 'bench' ? 'wood' : key === 'planter' ? 'grass' : key === 'kiosk' ? 'tile' : 'metal';
+            : key === 'kiosk' ? P().kioskGeo() : key === 'busstop' ? P().busStopGeo()
+            : key === 'pyramid' ? P().pyramidGeo() : key === 'wheel' ? P().wheelGeo()
+            : key === 'pillar' ? P().pillarGeo() : P().obeliskGeo();
+          const matKey = key === 'crate' || key === 'bench' ? 'wood' : key === 'planter' ? 'grass'
+            : key === 'kiosk' ? 'tile' : key === 'pyramid' ? 'sand' : key === 'pillar' || key === 'obelisk' ? 'rock'
+            : key === 'wheel' ? 'paint' : 'metal';
           const inst = new THREE.InstancedMesh(geo, P().mat(matKey), arr.length);
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
           for (let i = 0; i < arr.length; i++) {
@@ -1073,11 +1152,16 @@
             const gy = groundAt(p.x, p.z);
             v.set(ox + p.x, gy, oz + p.z);
             q.setFromEuler(new THREE.Euler(0, p.rot, 0));
+            const ps = p.s || 1; sc.set(ps, ps, ps);
             m4.compose(v, q, sc);
             inst.setMatrixAt(i, m4);
             if (key === 'crate') this._addBox(ox + p.x, oz + p.z, 1, 1, gy - 0.5, gy + 1, null, 'prop');
             if (key === 'kiosk') this._addBox(ox + p.x, oz + p.z, 2.6, 2.0, gy - 1, gy + 2.4, null, 'prop');
             if (key === 'planter') this._addBox(ox + p.x, oz + p.z, 1.5, 1.5, gy - 1, gy + 0.9, null, 'prop');
+            if (key === 'pyramid') { const w = ps * 30; this._addBox(ox + p.x, oz + p.z, w, w, gy - 2, gy + ps * 26, null, 'prop'); }
+            if (key === 'wheel') this._addBox(ox + p.x, oz + p.z, 30, 10, gy - 1, gy + 22, null, 'prop');
+            if (key === 'pillar') this._addBox(ox + p.x, oz + p.z, 2.6, 2.6, gy - 1, gy + 12, null, 'prop');
+            if (key === 'obelisk') this._addBox(ox + p.x, oz + p.z, 6, 6, gy - 1, gy + 26, null, 'prop');
           }
           inst.instanceMatrix.needsUpdate = true;
           inst.name = 'props_' + key;
