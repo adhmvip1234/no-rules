@@ -189,18 +189,15 @@
       }
     }
 
-    /* ---- hero landmarks (staged: disabled until placement is fixed) ---- */
-    const midLX = ox + size / 2, midLZ = oz + size / 2;
-    if (false) {
-      // stand the landmark a little ahead of the region spawn so it frames the view,
-      // clamped inside the chunk when the centre lands on a chunk edge
-      // the landmark stands ~85m from the region spawn; whichever chunk owns that
-      // point builds it, so it is never cut off at a chunk edge
-      // raw chunk-local point: exactly one chunk owns it, so the landmark is built once
-      const lx = regionCx - ox, lz = regionCz - oz - 44;
+    /* ---- hero landmarks: exactly one chunk owns each landmark point ---- */
+    {
+      // the landmark stands ~44m in front of the region spawn; the chunk that owns
+      // that world point builds it, and neighbouring chunks skip it
+      const dz = isFun ? -80 : -44;
+      const lx = regionCx - ox + 16, lz = regionCz - oz + dz;
       const inside = (x, z) => x > 2 && x < size - 2 && z > 2 && z < size - 2;
       if (isDunes) {
-        const py = [[0, 0, 2.2], [34, 22, 1.2], [-30, 30, 0.9]];
+        const py = [[0, 0, 1.0], [30, 18, 0.62], [-26, 26, 0.45]];
         for (const p of py) { const x = lx + p[0], z = lz + p[1]; if (inside(x, z)) out.props.push({ x: x, z: z, type: 'pyramid', rot: 0, s: p[2] }); }
       } else if (isFun) {
         if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'wheel', rot: 0 });
@@ -212,6 +209,8 @@
         }
         if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'obelisk', rot: 0 });
       } else if (isCity) {
+        if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'obelisk', rot: 0 });
+      } else if (isSky) {
         if (inside(lx, lz)) out.props.push({ x: lx, z: lz, type: 'obelisk', rot: 0 });
       }
     }
@@ -672,8 +671,8 @@
   }
   /* ---- hero landmarks (unit size, scaled per instance) ---- */
   function pyramidGeo() {
-    const g = new THREE.ConeGeometry(0.5, 1, 4, 1);
-    g.translate(0, 0.5, 0);
+    const g = new THREE.ConeGeometry(17, 24, 4, 1);
+    g.translate(0, 12, 0);
     g.rotateY(Math.PI / 4);
     return g;
   }
@@ -1159,7 +1158,7 @@
             if (key === 'crate') this._addBox(ox + p.x, oz + p.z, 1, 1, gy - 0.5, gy + 1, null, 'prop');
             if (key === 'kiosk') this._addBox(ox + p.x, oz + p.z, 2.6, 2.0, gy - 1, gy + 2.4, null, 'prop');
             if (key === 'planter') this._addBox(ox + p.x, oz + p.z, 1.5, 1.5, gy - 1, gy + 0.9, null, 'prop');
-            if (key === 'pyramid') { const w = ps * 30; this._addBox(ox + p.x, oz + p.z, w, w, gy - 2, gy + ps * 26, null, 'prop'); }
+            if (key === 'pyramid') { const w = ps * 30; this._addBox(ox + p.x, oz + p.z, w, w, gy - 2, gy + ps * 24, null, 'prop'); }
             if (key === 'wheel') this._addBox(ox + p.x, oz + p.z, 30, 10, gy - 1, gy + 22, null, 'prop');
             if (key === 'pillar') this._addBox(ox + p.x, oz + p.z, 2.6, 2.6, gy - 1, gy + 12, null, 'prop');
             if (key === 'obelisk') this._addBox(ox + p.x, oz + p.z, 6, 6, gy - 1, gy + 26, null, 'prop');
