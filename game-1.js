@@ -510,7 +510,9 @@
         g.fillStyle = 'rgba(' + v + ',' + v + ',' + (v + 6) + ',' + (0.25 + r() * 0.5) + ')';
         g.fillRect(r() * size, r() * size, 1 + r() * 2, 1 + r() * 2);
       }
-      noiseOverlay(g, size, 26, 8);
+      // fine-grained so a 9 m tile repeat does not read as blotches
+      noiseOverlay(g, size, 15, 3);
+      noiseOverlay(g, size, 9, 1.6);
       return new THREE.CanvasTexture(c);
     },
     concrete(size) {
