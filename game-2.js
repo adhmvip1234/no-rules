@@ -486,8 +486,8 @@
     let texName = null, color = 0xffffff, emissive = 0x000000, emissiveIntensity = 1, transparent = false, opacity = 1;
     switch (key) {
       case 'asphalt': texName = 'asphalt'; color = 0x6b7079; break;
-      case 'concrete': texName = 'concrete'; color = 0xeef2f7; break;
-      case 'concreteDark': texName = 'concreteDark'; color = 0xb9bfc7; break;
+      case 'concrete': texName = 'concrete'; color = 0xd5dae1; break;
+      case 'concreteDark': texName = 'concreteDark'; color = 0x9aa2ac; break;
       case 'brick': texName = 'brick'; color = 0xd8bda9; break;
       case 'glass': texName = 'glass'; color = 0xbfe6ff; transparent = true; opacity = 0.62; base.metalness = 0.5; base.roughness = 0.15; break;
       case 'windows': color = 0x30343a; emissive = 0xffe6b0; emissiveIntensity = 1.15; break;
@@ -876,7 +876,7 @@
       const groundAt = (lx, lz) => NR.regions.heightAt(ox + lx, oz + lz);
 
       /* ---- buildings (merged, with hollow interiors) ---- */
-      const facadeParts = { concrete: [], brick: [], glass: [], stone: [] };
+      const facadeParts = { concrete: [], brick: [], glass: [], stone: [], trim: [] };
       const interiorParts = [], farParts = [], windowParts = [], bandParts = [];
       const matKeyFor = (type) => type === 'tower' ? 'glass' : type === 'shop' ? 'brick' : type === 'ruin' ? 'stone' : 'concrete';
       for (const b of layout.buildings) {
@@ -906,6 +906,17 @@
         } else {
           facadeParts[matKeyFor(b.type)].push({ g: P().buildingGeo(b.type, b.w, b.h, b.d), m: rot.clone().setPosition(gx, gy, gz) });
           this._addBox(gx, gz, b.w, b.d, gy - 2, gy + b.h, null, 'building');
+          if (b.h > 5) {
+            // plinth at the base and a cornice at the roof line give the box real depth
+            facadeParts.trim.push({ g: P().box(b.w + 0.5, 1.1, b.d + 0.5), m: new THREE.Matrix4().makeTranslation(gx, gy + 0.55, gz) });
+            facadeParts.trim.push({ g: P().box(b.w + 0.7, 0.45, b.d + 0.7), m: new THREE.Matrix4().makeTranslation(gx, gy + b.h - 0.22, gz) });
+            // ground-floor shopfront glazing on the two long faces
+            if (b.type !== 'tower' && b.h > 6) {
+              const glass = P().box(b.w * 0.86, 2.4, 0.12);
+              facadeParts.glass.push({ g: glass, m: new THREE.Matrix4().makeTranslation(gx, gy + 1.9, gz + b.d / 2 + 0.06) });
+              facadeParts.glass.push({ g: glass, m: new THREE.Matrix4().makeTranslation(gx, gy + 1.9, gz - b.d / 2 - 0.06) });
+            }
+          }
         }
         // lit horizontal window bands on towers: reads as office floors from a distance
         if (b.type === 'tower' && profile.name !== 'LOW') {
@@ -946,7 +957,7 @@
         const parts = facadeParts[key];
         if (!parts.length) continue;
         const geo = P().mergeParts(parts);
-        const mesh = new THREE.Mesh(geo, P().mat(key === 'glass' ? 'glassDark' : key === 'brick' ? 'brick' : key === 'stone' ? 'rock' : 'concrete'));
+        const mesh = new THREE.Mesh(geo, P().mat(key === 'glass' ? 'glassDark' : key === 'brick' ? 'brick' : key === 'stone' ? 'rock' : key === 'trim' ? 'concreteDark' : 'concrete'));
         mesh.castShadow = profile.shadow.enabled; mesh.receiveShadow = true;
         mesh.name = 'buildings';
         this.group.add(mesh);
