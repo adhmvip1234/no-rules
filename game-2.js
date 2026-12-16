@@ -1264,13 +1264,16 @@
         this._own(geo);
 
         /* kerbs / pavements either side of every road, plus centre dashes */
-        const walkVerts = [], walkIdx = [], markVerts = [], markIdx = [];
+        const walkVerts = [], walkUvs = [], walkIdx = [], markVerts = [], markIdx = [];
         let wvi = 0, mvi = 0;
         const pushWalk = (ax, az, bx, bz) => {
           const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]];
           for (const q of pts) {
             const gx = ox + q[0], gz = oz + q[1];
             walkVerts.push(gx, NR.regions.heightAt(gx, gz) + 0.16, gz);
+            // paving tiles are ~2.4 m; UVs come from world position so the
+            // grid stays continuous across chunk seams instead of restarting
+            walkUvs.push(gx / 2.4, gz / 2.4);
           }
           walkIdx.push(wvi, wvi + 2, wvi + 1, wvi, wvi + 3, wvi + 2);
           wvi += 4;
@@ -1317,6 +1320,7 @@
         if (walkIdx.length) {
           const wgeo = new THREE.BufferGeometry();
           wgeo.setAttribute('position', new THREE.Float32BufferAttribute(walkVerts, 3));
+          wgeo.setAttribute('uv', new THREE.Float32BufferAttribute(walkUvs, 2));
           wgeo.setIndex(walkIdx);
           wgeo.computeVertexNormals();
           const wmesh = new THREE.Mesh(wgeo, P().mat('sidewalk'));
