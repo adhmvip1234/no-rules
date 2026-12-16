@@ -189,9 +189,9 @@
       }
     }
 
-    /* ---- hero landmarks: one landmark set at each region centre ---- */
+    /* ---- hero landmarks (staged: disabled until placement is fixed) ---- */
     const midLX = ox + size / 2, midLZ = oz + size / 2;
-    if (true) {
+    if (false) {
       // stand the landmark a little ahead of the region spawn so it frames the view,
       // clamped inside the chunk when the centre lands on a chunk edge
       // the landmark stands ~85m from the region spawn; whichever chunk owns that
