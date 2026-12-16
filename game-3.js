@@ -1153,19 +1153,21 @@
 
     /* spawn ambient traffic around the player */
     maintain(player, profile) {
-      const want = Math.max(2, Math.round(profile.npcMax * 0.18));
+      const want = Math.max(6, Math.round(profile.npcMax * 0.5));
       const city = NR.regions.regionAt(player.state.pos.x, player.state.pos.z);
       let ambient = 0;
       for (const v of this.list) if (v.ai) ambient++;
       if (ambient >= want) return;
       const px = player.state.pos.x, pz = player.state.pos.z;
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 50 + Math.random() * 110;
-      const x = px + Math.cos(ang) * dist, z = pz + Math.sin(ang) * dist;
-      if (NR.regions.regionAt(x, z).id !== city.id) return;
-      const v = this.spawnNear(x, z, Math.random() > 0.8 ? 'van' : 'car');
-      v.ai = true;
-      v.heading = Math.random() * Math.PI * 2;
+      for (let k = 0; k < 2 && ambient + k < want; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 45 + Math.random() * 120;
+        const x = px + Math.cos(ang) * dist, z = pz + Math.sin(ang) * dist;
+        if (NR.regions.regionAt(x, z).id !== city.id) continue;
+        const v = this.spawnNear(x, z, Math.random() > 0.8 ? 'van' : 'car');
+        v.ai = true;
+        v.heading = Math.random() * Math.PI * 2;
+      }
     },
 
     save() {
