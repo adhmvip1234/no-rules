@@ -153,6 +153,59 @@
       }
     }
 
+    /* ---- region set pieces: palms, ruins, crystals, cranes, booths ---- */
+    {
+      const edge = 9;
+      const pick = (a, b) => a + rand() * (b - a);
+      // keep set pieces out of buildings and off the roads
+      const free = (x, z, pad) => {
+        for (const b of out.buildings) {
+          if (Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad) return false;
+        }
+        for (const r of out.roads) {
+          if (r.rot === 0 ? Math.abs(z - r.z) < r.w / 2 + pad : Math.abs(x - r.x) < r.w / 2 + pad) return false;
+        }
+        return true;
+      };
+      const spot = (pad) => {
+        for (let tries = 0; tries < 6; tries++) {
+          const x = pick(edge, size - edge), z = pick(edge, size - edge);
+          if (free(x, z, pad)) return { x: x, z: z };
+        }
+        return null;
+      };
+      if (isDunes) {
+        const palms = 1 + Math.floor(rand() * 3);
+        for (let i = 0; i < palms; i++) {
+          const p = spot(3); if (!p) continue;
+          const sc = 0.85 + rand() * 0.5, ry = rand() * Math.PI * 2;
+          out.props.push({ x: p.x, z: p.z, type: 'palmTrunk', rot: ry, s: sc });
+          out.props.push({ x: p.x, z: p.z, type: 'palmTop', rot: ry, s: sc, y: 5.7 });
+        }
+        if (rand() > 0.4) {
+          const p = spot(6);
+          if (p) out.props.push({ x: p.x, z: p.z, type: 'ruinArch', rot: rand() * Math.PI, s: 0.9 + rand() * 0.5 });
+        }
+      } else if (isUnder) {
+        const n = 2 + Math.floor(rand() * 3);
+        for (let i = 0; i < n; i++) {
+          const p = spot(3); if (!p) continue;
+          out.props.push({ x: p.x, z: p.z, type: 'crystal', rot: rand() * Math.PI * 2, s: 1.4 + rand() * 1.6 });
+        }
+      } else if (isSky) {
+        if (rand() > 0.3) {
+          const p = spot(4);
+          if (p) out.props.push({ x: p.x, z: p.z, type: 'crane', rot: rand() * Math.PI * 2, s: 0.85 + rand() * 0.5 });
+        }
+      } else if (isFun) {
+        const n = 1 + Math.floor(rand() * 2);
+        for (let i = 0; i < n; i++) {
+          const p = spot(4); if (!p) continue;
+          out.props.push({ x: p.x, z: p.z, type: 'booth', rot: rand() * Math.PI * 2, s: 0.9 + rand() * 0.4 });
+        }
+      }
+    }
+
     /* ---- sky islands: floating platforms with jump pads ---- */
     if (isSky) {
       const n = 1 + Math.floor(rand() * 3);
@@ -509,6 +562,7 @@
       case 'glassDark': texName = 'glass'; color = 0x74a6c2; transparent = true; opacity = 0.78; base.metalness = 0.6; base.roughness = 0.12; break;
       case 'sidewalk': texName = 'tile'; color = 0xdfe4ea; break;
       case 'marking': color = 0xf2f4f6; emissive = 0x222222; emissiveIntensity = 0.2; break;
+      case 'crystal': color = 0x8b6bff; emissive = 0x5a35d8; emissiveIntensity = 0.85; base.metalness = 0.3; base.roughness = 0.25; break;
       case 'gold': color = (opts && opts.color) || 0xffd24a; emissive = 0x806000; emissiveIntensity = 0.5; base.metalness = 0.8; base.roughness = 0.3; break;
       default: color = 0xcccccc;
     }
@@ -717,6 +771,70 @@
       { g: body, m: new THREE.Matrix4().makeTranslation(0, 1.2, 0) }
     ]);
   }
+  /* ---- region set pieces ---- */
+  function palmTrunkGeo() {
+    const parts = [];
+    let y = 0;
+    for (let i = 0; i < 5; i++) {
+      const h = 1.15, r0 = 0.36 - i * 0.035, r1 = 0.31 - i * 0.035;
+      const seg = new THREE.CylinderGeometry(r1, r0, h, 7);
+      parts.push({ g: seg, m: new THREE.Matrix4().makeTranslation(i * 0.13, y + h / 2, 0) });
+      y += h;
+    }
+    return mergeParts(parts);
+  }
+  function palmTopGeo() {
+    const parts = [{ g: new THREE.SphereGeometry(0.42, 8, 6), m: new THREE.Matrix4().makeTranslation(0.5, -0.1, 0) }];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const frond = box(2.9, 0.08, 0.62);
+      const m = new THREE.Matrix4().makeRotationY(a)
+        .multiply(new THREE.Matrix4().makeTranslation(1.55, 0.05, 0))
+        .multiply(new THREE.Matrix4().makeRotationZ(-0.42));
+      parts.push({ g: frond, m: m });
+    }
+    return mergeParts(parts);
+  }
+  function crystalGeo() {
+    const parts = [];
+    const spec = [[0, 0, 0, 1], [1.1, 0, 0.5, 0.62], [-0.95, 0, -0.4, 0.52], [0.4, 0, -1.05, 0.44], [-0.3, 0, 1.0, 0.36]];
+    for (const q of spec) {
+      const oct = new THREE.OctahedronGeometry(0.75 * q[3], 0);
+      oct.scale(1, 3.1, 1);
+      parts.push({ g: oct, m: new THREE.Matrix4().makeTranslation(q[0], 1.9 * q[3], q[2]) });
+    }
+    return mergeParts(parts);
+  }
+  function craneGeo() {
+    const parts = [];
+    parts.push({ g: box(1.3, 34, 1.3), m: new THREE.Matrix4().makeTranslation(0, 17, 0) });
+    parts.push({ g: box(2.4, 2.2, 2.6), m: new THREE.Matrix4().makeTranslation(0, 30, 0) });
+    parts.push({ g: box(26, 0.9, 1.1), m: new THREE.Matrix4().makeTranslation(9, 33.4, 0) });
+    parts.push({ g: box(8, 0.9, 1.1), m: new THREE.Matrix4().makeTranslation(-9, 33.4, 0) });
+    parts.push({ g: box(1.6, 1.6, 1.6), m: new THREE.Matrix4().makeTranslation(-12, 32.4, 0) });
+    parts.push({ g: box(0.14, 12, 0.14), m: new THREE.Matrix4().makeTranslation(18, 27.4, 0) });
+    parts.push({ g: box(1.1, 1.1, 1.1), m: new THREE.Matrix4().makeTranslation(18, 21.4, 0) });
+    return mergeParts(parts);
+  }
+  function ruinArchGeo() {
+    const parts = [];
+    for (const sx of [-1, 1]) {
+      parts.push({ g: box(1.5, 7.4, 1.6), m: new THREE.Matrix4().makeTranslation(sx * 2.7, 3.7, 0) });
+      parts.push({ g: box(2.1, 0.5, 2.2), m: new THREE.Matrix4().makeTranslation(sx * 2.7, 0.25, 0) });
+    }
+    parts.push({ g: box(7.2, 1.3, 1.8), m: new THREE.Matrix4().makeTranslation(0, 7.9, 0) });
+    parts.push({ g: box(2.2, 1.1, 1.5), m: new THREE.Matrix4().makeTranslation(1.1, 9.1, 0) });
+    return mergeParts(parts);
+  }
+  function boothGeo() {
+    const parts = [];
+    parts.push({ g: box(3.2, 0.35, 3.2), m: new THREE.Matrix4().makeTranslation(0, 0.18, 0) });
+    parts.push({ g: box(2.7, 2.5, 2.7), m: new THREE.Matrix4().makeTranslation(0, 1.6, 0) });
+    const roof = new THREE.ConeGeometry(2.5, 1.5, 4);
+    parts.push({ g: roof, m: new THREE.Matrix4().makeRotationY(Math.PI / 4).multiply(new THREE.Matrix4().makeTranslation(0, 0, 0)).setPosition(0, 3.6, 0) });
+    parts.push({ g: box(1.9, 1.1, 0.12), m: new THREE.Matrix4().makeTranslation(0, 1.9, 1.36) });
+    return mergeParts(parts);
+  }
   function crateGeo() { return box(1, 1, 1); }
   function barrierGeo() { return mergeParts([{ g: box(2.2, 0.9, 0.25), m: new THREE.Matrix4().makeTranslation(0, 0.6, 0) }]); }
   function benchGeo() { return mergeParts([{ g: box(1.8, 0.12, 0.5), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0) }, { g: box(1.8, 0.5, 0.1), m: new THREE.Matrix4().makeTranslation(0, 0.75, -0.2) }]); }
@@ -768,6 +886,8 @@
     crateGeo: crateGeo, barrierGeo: barrierGeo, benchGeo: benchGeo,
     planterGeo: planterGeo, kioskGeo: kioskGeo, busStopGeo: busStopGeo,
     pyramidGeo: pyramidGeo, wheelGeo: wheelGeo, pillarGeo: pillarGeo, obeliskGeo: obeliskGeo,
+    palmTrunkGeo: palmTrunkGeo, palmTopGeo: palmTopGeo, crystalGeo: crystalGeo,
+    craneGeo: craneGeo, ruinArchGeo: ruinArchGeo, boothGeo: boothGeo,
     mergeParts: mergeParts, mergeGeometries: mergeGeometries
   };
 })();
@@ -1156,7 +1276,7 @@
 
       /* ---- street props ---- */
       if (layout.props.length) {
-        const byType = { crate: [], barrier: [], bench: [], planter: [], kiosk: [], busstop: [], pyramid: [], wheel: [], pillar: [], obelisk: [] };
+        const byType = { crate: [], barrier: [], bench: [], planter: [], kiosk: [], busstop: [], pyramid: [], wheel: [], pillar: [], obelisk: [], palmTrunk: [], palmTop: [], crystal: [], crane: [], ruinArch: [], booth: [] };
         for (const p of layout.props) (byType[p.type] || byType.crate).push(p);
         for (const key in byType) {
           const arr = byType[key];
@@ -1165,16 +1285,20 @@
             : key === 'bench' ? P().benchGeo() : key === 'planter' ? P().planterGeo()
             : key === 'kiosk' ? P().kioskGeo() : key === 'busstop' ? P().busStopGeo()
             : key === 'pyramid' ? P().pyramidGeo() : key === 'wheel' ? P().wheelGeo()
-            : key === 'pillar' ? P().pillarGeo() : P().obeliskGeo();
+            : key === 'pillar' ? P().pillarGeo() : key === 'obelisk' ? P().obeliskGeo()
+            : key === 'palmTrunk' ? P().palmTrunkGeo() : key === 'palmTop' ? P().palmTopGeo()
+            : key === 'crystal' ? P().crystalGeo() : key === 'crane' ? P().craneGeo()
+            : key === 'ruinArch' ? P().ruinArchGeo() : P().boothGeo();
           const matKey = key === 'crate' || key === 'bench' ? 'wood' : key === 'planter' ? 'grass'
-            : key === 'kiosk' ? 'tile' : key === 'pyramid' ? 'sand' : key === 'pillar' || key === 'obelisk' ? 'rock'
-            : key === 'wheel' ? 'paint' : 'metal';
+            : key === 'kiosk' ? 'tile' : key === 'pyramid' ? 'sand' : key === 'pillar' || key === 'obelisk' || key === 'ruinArch' ? 'rock'
+            : key === 'wheel' || key === 'crane' ? 'paint' : key === 'palmTrunk' ? 'trunk'
+            : key === 'palmTop' ? 'leaf' : key === 'crystal' ? 'crystal' : key === 'booth' ? 'paint' : 'metal';
           const inst = new THREE.InstancedMesh(geo, P().mat(matKey), arr.length);
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
           for (let i = 0; i < arr.length; i++) {
             const p = arr[i];
             const gy = groundAt(p.x, p.z);
-            v.set(ox + p.x, gy, oz + p.z);
+            v.set(ox + p.x, gy + (p.y || 0) * (p.s || 1), oz + p.z);
             q.setFromEuler(new THREE.Euler(0, p.rot, 0));
             const ps = p.s || 1; sc.set(ps, ps, ps);
             m4.compose(v, q, sc);
@@ -1186,6 +1310,11 @@
             if (key === 'wheel') this._addBox(ox + p.x, oz + p.z, 30, 10, gy - 1, gy + 22, null, 'prop');
             if (key === 'pillar') this._addBox(ox + p.x, oz + p.z, 2.6, 2.6, gy - 1, gy + 12, null, 'prop');
             if (key === 'obelisk') this._addBox(ox + p.x, oz + p.z, 6, 6, gy - 1, gy + 26, null, 'prop');
+            if (key === 'palmTrunk') this._addBox(ox + p.x, oz + p.z, 0.9, 0.9, gy - 1, gy + 5.6 * ps, null, 'prop');
+            if (key === 'crystal') this._addBox(ox + p.x, oz + p.z, 2.4 * ps, 2.4 * ps, gy - 1, gy + 4 * ps, null, 'prop');
+            if (key === 'crane') this._addBox(ox + p.x, oz + p.z, 2.6, 2.6, gy - 1, gy + 34, null, 'prop');
+            if (key === 'ruinArch') this._addBox(ox + p.x, oz + p.z, 7.2, 1.8, gy - 1, gy + 9, null, 'prop');
+            if (key === 'booth') this._addBox(ox + p.x, oz + p.z, 3.2, 3.2, gy - 1, gy + 3.4, null, 'prop');
           }
           inst.instanceMatrix.needsUpdate = true;
           inst.name = 'props_' + key;
