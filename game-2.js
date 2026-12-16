@@ -1324,6 +1324,43 @@
         }
       }
 
+      /* ---- parked cars: layout.cars was generated but never drawn ---- */
+      if (layout.cars && layout.cars.length) {
+        const groups = { car: [], van: [] };
+        for (const c of layout.cars) (groups[c.type] === undefined ? groups.car : groups[c.type]).push(c);
+        const palette = [0xdd3322, 0x2f6df6, 0xf0c020, 0x22b07a, 0xe8e8ee, 0x8b3bd6];
+        const pbr = profile.lightQuality >= 1;
+        for (const key in groups) {
+          const arr = groups[key];
+          if (!arr.length) continue;
+          const geo = key === 'van' ? P().carGeo('van') : P().carGeo('car');
+          const mat = pbr
+            ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.3 })
+            : new THREE.MeshLambertMaterial({ color: 0xffffff });
+          const inst = new THREE.InstancedMesh(geo, mat, arr.length);
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+          const col = new THREE.Color();
+          for (let i = 0; i < arr.length; i++) {
+            const c = arr[i];
+            const gy = groundAt(c.x, c.z);
+            v.set(ox + c.x, gy + 0.1, oz + c.z);
+            q.setFromEuler(new THREE.Euler(0, c.rot, 0));
+            m4.compose(v, q, sc);
+            inst.setMatrixAt(i, m4);
+            col.setHex(palette[Math.floor(U.hash2(c.x | 0, c.z | 0) * palette.length) % palette.length]);
+            inst.setColorAt(i, col);
+            const along = Math.abs(Math.sin(c.rot)) > 0.5;
+            this._addBox(ox + c.x, oz + c.z, along ? 4.4 : 2.1, along ? 2.1 : 4.4, gy - 0.5, gy + 1.6, null, 'prop');
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+          inst.name = 'parked_' + key;
+          inst.castShadow = profile.shadow.enabled;
+          this.group.add(inst);
+          this._own(geo);
+        }
+      }
+
       /* ---- sky islands / ride platforms ---- */
       if (layout.platforms.length) {
         const inst = new THREE.InstancedMesh(P().platformGeo(), P().mat('grass'), layout.platforms.length);
