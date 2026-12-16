@@ -547,7 +547,25 @@
       };
       const armL = mkArm(-1), armR = mkArm(1), legL = mkLeg(-1), legR = mkLeg(1);
 
-      g.add(hips, chest, collar, neck, head, hair, eyeL, eyeR, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
+      // detail that reads at third-person distance: pack, zip, belt, soles, cuffs
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.3, 0.14), jacketDark);
+      pack.position.set(0, 1.24, -0.2);
+      const packStrap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.02), hairMat);
+      packStrap.position.set(0, 1.36, 0.165);
+      const zip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.34, 0.02), hairMat);
+      zip.position.set(0, 1.2, 0.168);
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.26), hairMat);
+      belt.position.y = 1.0;
+      const soleL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.28), NR.props.mat('cloth', { color: 0xd9dde3 }));
+      soleL.position.set(0, -0.63, 0.06);
+      const soleR = soleL.clone();
+      legL.pivot.add(soleL); legR.pivot.add(soleR);
+      const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 8), hairMat);
+      cuffL.position.y = -0.52;
+      const cuffR = cuffL.clone();
+      armL.pivot.add(cuffL); armR.pivot.add(cuffR);
+
+      g.add(hips, chest, collar, neck, head, hair, eyeL, eyeR, armL.pivot, armR.pivot, legL.pivot, legR.pivot, pack, packStrap, zip, belt);
       g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
       this.model = g;
       this.limbs = {
