@@ -1161,7 +1161,13 @@
           for (const b of boxes) {
             if (nx + 1.4 > b.minX && nx - 1.4 < b.maxX && nz + 1.4 > b.minZ && nz - 1.4 < b.maxZ) { blocked = true; break; }
           }
-          if (blocked) { v.heading = (v.laneHeading || v.heading) + 1.2; v.speed = 2; }
+          if (blocked) {
+            // turn onto the crossing road instead of grinding into the wall,
+            // and keep the heading bounded
+            v.heading = ((v.laneHeading || v.heading) + Math.PI / 2 * (Math.random() > 0.5 ? 1 : -1)) % (Math.PI * 2);
+            v.laneHeading = v.heading;
+            v.speed = 4;
+          }
           else { v.group.position.x = nx; v.group.position.z = nz; }
           v.group.position.y = U.damp(v.group.position.y, NR.world.groundAt(v.group.position.x, v.group.position.z) + 0.1, 10, vdt);
           v.group.rotation.y = v.heading;
