@@ -1161,7 +1161,7 @@
           for (const b of boxes) {
             if (nx + 1.4 > b.minX && nx - 1.4 < b.maxX && nz + 1.4 > b.minZ && nz - 1.4 < b.maxZ) { blocked = true; break; }
           }
-          if (blocked) { v.heading += 1.2; v.speed = 2; }
+          if (blocked) { v.heading = (v.laneHeading || v.heading) + 1.2; v.speed = 2; }
           else { v.group.position.x = nx; v.group.position.z = nz; }
           v.group.position.y = U.damp(v.group.position.y, NR.world.groundAt(v.group.position.x, v.group.position.z) + 0.1, 10, vdt);
           v.group.rotation.y = v.heading;
@@ -1169,22 +1169,35 @@
       }
     },
 
-    /* spawn ambient traffic around the player */
+    /* spawn ambient traffic around the player, on the road lanes */
     maintain(player, profile) {
-      const want = Math.max(6, Math.round(profile.npcMax * 0.5));
       const city = NR.regions.regionAt(player.state.pos.x, player.state.pos.z);
+      const urban = city.id === 'zero-center' || city.id === 'fun-island' || city.id === 'under-zero';
+      const want = urban ? Math.max(8, Math.round(profile.npcMax * 0.9)) : 2;
       let ambient = 0;
       for (const v of this.list) if (v.ai) ambient++;
       if (ambient >= want) return;
       const px = player.state.pos.x, pz = player.state.pos.z;
-      for (let k = 0; k < 2 && ambient + k < want; k++) {
-        const ang = Math.random() * Math.PI * 2;
-        const dist = 45 + Math.random() * 120;
-        const x = px + Math.cos(ang) * dist, z = pz + Math.sin(ang) * dist;
+      const step = city.id === 'zero-center' ? 40 : 56;
+      for (let k = 0; k < 3 && ambient + k < want; k++) {
+        // pick a grid line near the player and put the car in a lane on it,
+        // pointing along the road instead of drifting at a random angle
+        const alongZ = Math.random() > 0.5;
+        const lane = Math.random() > 0.5 ? 1 : -1;
+        const ahead = (60 + Math.random() * 150) * (Math.random() > 0.5 ? 1 : -1);
+        let x, z, heading;
+        if (alongZ) {
+          const line = Math.round((px + (Math.random() - 0.5) * step * 2) / step) * step;
+          x = line + lane * 1.9; z = pz + ahead; heading = lane > 0 ? 0 : Math.PI;
+        } else {
+          const line = Math.round((pz + (Math.random() - 0.5) * step * 2) / step) * step;
+          x = px + ahead; z = line + lane * 1.9; heading = lane > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
         if (NR.regions.regionAt(x, z).id !== city.id) continue;
         const v = this.spawnNear(x, z, Math.random() > 0.8 ? 'van' : 'car');
         v.ai = true;
-        v.heading = Math.random() * Math.PI * 2;
+        v.heading = heading;
+        v.laneHeading = heading;
       }
     },
 
