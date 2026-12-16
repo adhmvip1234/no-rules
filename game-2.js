@@ -196,9 +196,9 @@
       // clamped inside the chunk when the centre lands on a chunk edge
       // the landmark stands ~85m from the region spawn; whichever chunk owns that
       // point builds it, so it is never cut off at a chunk edge
-      const cl = (v) => Math.min(size - 14, Math.max(14, v));
-      const lx = cl(regionCx - ox), lz = cl(regionCz - oz - 44);
-      const inside = (x, z) => x > 8 && x < size - 8 && z > 8 && z < size - 8;
+      // raw chunk-local point: exactly one chunk owns it, so the landmark is built once
+      const lx = regionCx - ox, lz = regionCz - oz - 44;
+      const inside = (x, z) => x > 2 && x < size - 2 && z > 2 && z < size - 2;
       if (isDunes) {
         const py = [[0, 0, 2.2], [34, 22, 1.2], [-30, 30, 0.9]];
         for (const p of py) { const x = lx + p[0], z = lz + p[1]; if (inside(x, z)) out.props.push({ x: x, z: z, type: 'pyramid', rot: 0, s: p[2] }); }
