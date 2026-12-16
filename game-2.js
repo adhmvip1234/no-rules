@@ -81,7 +81,7 @@
           const type = h > 34 ? 'tower' : h > 18 ? 'block' : (rand() > 0.5 ? 'shop' : 'house');
           out.buildings.push({
             x: gx - ox, z: gz - oz, w: w, d: d, h: h,
-            rot: (rand() > 0.85 ? Math.PI / 2 : 0),
+            rot: 0,
             type: type, interior: type !== 'tower' && rand() > 0.45,
             seed: Math.floor(rand() * 1e6)
           });
@@ -144,9 +144,12 @@
 
     /* ---- street props: barriers, crates, benches ---- */
     if (isCity) {
-      const pc = Math.round(5 * density);
+      const pc = Math.round(9 * density);
+      const kinds = ['crate', 'barrier', 'bench', 'planter', 'kiosk', 'busstop'];
       for (let i = 0; i < pc; i++) {
-        out.props.push({ x: rand() * size, z: rand() * size, type: rand() > 0.6 ? 'crate' : rand() > 0.3 ? 'barrier' : 'bench', rot: rand() * Math.PI });
+        const r = rand();
+        const type = r > 0.78 ? 'busstop' : r > 0.62 ? 'kiosk' : r > 0.46 ? 'planter' : r > 0.28 ? 'bench' : r > 0.12 ? 'barrier' : 'crate';
+        out.props.push({ x: rand() * size, z: rand() * size, type: type, rot: type === 'busstop' || type === 'kiosk' ? 0 : rand() * Math.PI });
       }
     }
 
@@ -170,9 +173,71 @@
 
     /* ---- parked cars ---- */
     if (isCity || isFun) {
-      const c = Math.round(2 * density);
+      const roadStep = isCity ? 40 : 56;
+      const c = Math.round(4 * density);
       for (let i = 0; i < c; i++) {
-        out.cars.push({ x: rand() * size, z: rand() * size, rot: rand() * Math.PI * 2, type: rand() > 0.75 ? 'van' : 'car' });
+        // park on the kerb of a real road line: pick a line on the world grid,
+        // then sit just outside the road edge
+        const alongZ = rand() > 0.5;
+        const line = Math.round((rand() * size + (alongZ ? ox : oz)) / roadStep) * roadStep - (alongZ ? ox : oz);
+        const side = rand() > 0.5 ? 1 : -1;
+        const off = side * (5.6 + rand() * 1.4);
+        const x = alongZ ? line + off : rand() * size;
+        const z = alongZ ? rand() * size : line + off;
+        if (x < 3 || x > size - 3 || z < 3 || z > size - 3) continue;
+        out.cars.push({ x: x, z: z, rot: alongZ ? 0 : Math.PI / 2, type: rand() > 0.78 ? 'van' : 'car' });
+      }
+    }
+
+    /* ---- street lamps along roads ---- */
+    if (isCity || isFun || isUnder) {
+      for (let i = 0; i < 6; i++) {
+        out.lamps.push({ x: 6 + rand() * (size - 12), z: 6 + rand() * (size - 12) });
+      }
+    }
+
+    /* ---- street props: barriers, crates, benches ---- */
+    if (isCity) {
+      const pc = Math.round(9 * density);
+      const kinds = ['crate', 'barrier', 'bench', 'planter', 'kiosk', 'busstop'];
+      for (let i = 0; i < pc; i++) {
+        const r = rand();
+        const type = r > 0.78 ? 'busstop' : r > 0.62 ? 'kiosk' : r > 0.46 ? 'planter' : r > 0.28 ? 'bench' : r > 0.12 ? 'barrier' : 'crate';
+        out.props.push({ x: rand() * size, z: rand() * size, type: type, rot: type === 'busstop' || type === 'kiosk' ? 0 : rand() * Math.PI });
+      }
+    }
+
+    /* ---- sky islands: floating platforms with jump pads ---- */
+    if (isSky) {
+      const n = 1 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        const px = 12 + rand() * (size - 24), pz = 12 + rand() * (size - 24);
+        const rad = 10 + rand() * 22;
+        const py = groundAtCenter + 20 + rand() * 90;
+        out.platforms.push({ x: px, z: pz, r: rad, y: py, type: 'island' });
+        if (rand() > 0.45) out.pads.push({ x: px, z: pz, y: py + 1.2, r: 3 });
+        if (rand() > 0.6) out.trees.push({ x: px, z: pz, s: 1.2, type: 'round', onPlatform: py });
+      }
+    }
+
+    /* ---- fun island: ramps and a big wheel base ---- */
+    if (isFun && rand() > 0.5) {
+      out.platforms.push({ x: rand() * size, z: rand() * size, r: 8 + rand() * 6, y: groundAtCenter + 6 + rand() * 10, type: 'ride' });
+    }
+
+    /* ---- parked cars ---- */
+    if (isCity || isFun) {
+      const c = Math.round(4 * density);
+      const roadStep = isCity ? 40 : 56;
+      for (let i = 0; i < c; i++) {
+        // park along a kerb: pick a road line, sit just outside the road edge
+        const lineZ = Math.floor(rand() * (size / roadStep + 1)) * roadStep - (ox % roadStep);
+        const along = rand() > 0.5;
+        const side = rand() > 0.5 ? 1 : -1;
+        const x = along ? rand() * size : lineZ + side * (5.4 + rand() * 1.6);
+        const z = along ? lineZ + side * (5.4 + rand() * 1.6) : rand() * size;
+        if (x < 2 || x > size - 2 || z < 2 || z > size - 2) continue;
+        out.cars.push({ x: x, z: z, rot: along ? 0 : Math.PI / 2, type: rand() > 0.78 ? 'van' : 'car' });
       }
     }
 
@@ -340,7 +405,11 @@
   /* surface material key for a point (used for terrain vertex colours) */
   function surfaceAt(x, z, h, slope) {
     const r = regionAt(x, z);
-    if (r.id === 'zero-center') return slope > 0.55 ? 'concrete' : 'asphalt';
+    if (r.id === 'zero-center') {
+      if (slope > 0.55) return 'concrete';
+      // city blocks are light paving; the asphalt road meshes sit on top of them
+      return 'concrete';
+    }
     if (r.id === 'lost-dunes') return slope > 0.6 ? 'rock' : 'sand';
     if (r.id === 'skyland') return slope > 0.6 ? 'rock' : 'grass';
     if (r.id === 'under-zero') return slope > 0.5 ? 'rock' : 'concreteDark';
@@ -390,7 +459,7 @@
     const base = { color: 0xffffff, roughness: 0.85, metalness: 0.05 };
     let texName = null, color = 0xffffff, emissive = 0x000000, emissiveIntensity = 1, transparent = false, opacity = 1;
     switch (key) {
-      case 'asphalt': texName = 'asphalt'; color = 0x9aa0a8; break;
+      case 'asphalt': texName = 'asphalt'; color = 0x6b7079; break;
       case 'concrete': texName = 'concrete'; color = 0xeef2f7; break;
       case 'concreteDark': texName = 'concreteDark'; color = 0xb9bfc7; break;
       case 'brick': texName = 'brick'; color = 0xd8bda9; break;
@@ -553,6 +622,27 @@
     ]);
   }
 
+  function planterGeo() {
+    return mergeParts([
+      { g: new THREE.CylinderGeometry(0.8, 0.7, 0.6, 10), m: new THREE.Matrix4().makeTranslation(0, 0.3, 0) },
+      { g: new THREE.SphereGeometry(0.62, 10, 8), m: new THREE.Matrix4().makeTranslation(0, 0.86, 0) }
+    ]);
+  }
+  function kioskGeo() {
+    return mergeParts([
+      { g: box(2.6, 2.3, 2.0), m: new THREE.Matrix4().makeTranslation(0, 1.15, 0) },
+      { g: box(3.0, 0.16, 2.4), m: new THREE.Matrix4().makeTranslation(0, 2.4, 0) },
+      { g: box(2.2, 0.9, 0.06), m: new THREE.Matrix4().makeTranslation(0, 1.5, 1.03) }
+    ]);
+  }
+  function busStopGeo() {
+    return mergeParts([
+      { g: box(0.12, 2.4, 0.12), m: new THREE.Matrix4().makeTranslation(-1.5, 1.2, 0) },
+      { g: box(0.12, 2.4, 0.12), m: new THREE.Matrix4().makeTranslation(1.5, 1.2, 0) },
+      { g: box(3.4, 0.14, 1.3), m: new THREE.Matrix4().makeTranslation(0, 2.45, 0) },
+      { g: box(2.6, 0.1, 0.45), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0.1) }
+    ]);
+  }
   function crateGeo() { return box(1, 1, 1); }
   function barrierGeo() { return mergeParts([{ g: box(2.2, 0.9, 0.25), m: new THREE.Matrix4().makeTranslation(0, 0.6, 0) }]); }
   function benchGeo() { return mergeParts([{ g: box(1.8, 0.12, 0.5), m: new THREE.Matrix4().makeTranslation(0, 0.5, 0) }, { g: box(1.8, 0.5, 0.1), m: new THREE.Matrix4().makeTranslation(0, 0.75, -0.2) }]); }
@@ -602,6 +692,7 @@
     box: box, buildingGeo: buildingGeo, treeGeo: treeGeo, treeFarGeo: treeFarGeo, rockGeo: rockGeo,
     lampGeo: lampGeo, platformGeo: platformGeo, carGeo: carGeo, pedGeo: pedGeo,
     crateGeo: crateGeo, barrierGeo: barrierGeo, benchGeo: benchGeo,
+    planterGeo: planterGeo, kioskGeo: kioskGeo, busStopGeo: busStopGeo,
     mergeParts: mergeParts, mergeGeometries: mergeGeometries
   };
 })();
@@ -618,7 +709,7 @@
   const P = () => NR.props;
 
   const SURFACE_COLORS = {
-    asphalt: new THREE.Color(0x9aa1ab), concrete: new THREE.Color(0xc9cfd6),
+    asphalt: new THREE.Color(0x6a7079), concrete: new THREE.Color(0xd6dbe1),
     concreteDark: new THREE.Color(0x8b929b), sand: new THREE.Color(0xe8d3a4),
     rock: new THREE.Color(0xb0a493), grass: new THREE.Color(0x7fae63), dirt: new THREE.Color(0xa08a63)
   };
@@ -758,16 +849,19 @@
         if (profile.name !== 'LOW' && b.h > 3.5) {
           const floors = Math.max(1, Math.min(18, Math.floor(b.h / 3.2)));
           const cols = Math.min(5, Math.max(1, Math.floor(b.w / 2.6)));
+          const colsZ = Math.min(5, Math.max(1, Math.floor(b.d / 2.6)));
           for (let f = 1; f < floors; f++) {
             for (let cI = 0; cI < cols; cI++) {
               if (U.hash2(b.seed + f * 31, cI) < 0.28) continue;
               const wx = gx - b.w / 2 + (cI + 0.5) * (b.w / cols);
               const wy = gy + f * 3.2 + 1.4;
               windowParts.push([wx, wy, gz + b.d / 2 + 0.06, 0]);
-              if (U.hash2(b.seed + f * 17, cI + 5) > 0.55) windowParts.push([wx, wy, gz - b.d / 2 - 0.06, Math.PI]);
-              const wz = gz - b.d / 2 + (cI + 0.5) * (b.d / cols);
-              if (U.hash2(b.seed + f * 23, cI + 9) > 0.45) windowParts.push([gx + b.w / 2 + 0.06, wy, wz, Math.PI / 2]);
-              if (U.hash2(b.seed + f * 29, cI + 13) > 0.45) windowParts.push([gx - b.w / 2 - 0.06, wy, wz, -Math.PI / 2]);
+              if (U.hash2(b.seed + f * 17, cI + 5) > 0.35) windowParts.push([wx, wy, gz - b.d / 2 - 0.06, Math.PI]);
+              if (cI < colsZ) {
+                const wz = gz - b.d / 2 + (cI + 0.5) * (b.d / colsZ);
+                if (U.hash2(b.seed + f * 23, cI + 9) > 0.3) windowParts.push([gx + b.w / 2 + 0.06, wy, wz, Math.PI / 2]);
+                if (U.hash2(b.seed + f * 29, cI + 13) > 0.3) windowParts.push([gx - b.w / 2 - 0.06, wy, wz, -Math.PI / 2]);
+              }
             }
           }
         }
@@ -963,13 +1057,16 @@
 
       /* ---- street props ---- */
       if (layout.props.length) {
-        const byType = { crate: [], barrier: [], bench: [] };
+        const byType = { crate: [], barrier: [], bench: [], planter: [], kiosk: [], busstop: [] };
         for (const p of layout.props) (byType[p.type] || byType.crate).push(p);
         for (const key in byType) {
           const arr = byType[key];
           if (!arr.length) continue;
-          const geo = key === 'crate' ? P().crateGeo() : key === 'barrier' ? P().barrierGeo() : P().benchGeo();
-          const inst = new THREE.InstancedMesh(geo, P().mat(key === 'crate' ? 'wood' : key === 'barrier' ? 'metal' : 'wood'), arr.length);
+          const geo = key === 'crate' ? P().crateGeo() : key === 'barrier' ? P().barrierGeo()
+            : key === 'bench' ? P().benchGeo() : key === 'planter' ? P().planterGeo()
+            : key === 'kiosk' ? P().kioskGeo() : P().busStopGeo();
+          const matKey = key === 'crate' || key === 'bench' ? 'wood' : key === 'planter' ? 'grass' : key === 'kiosk' ? 'tile' : 'metal';
+          const inst = new THREE.InstancedMesh(geo, P().mat(matKey), arr.length);
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
           for (let i = 0; i < arr.length; i++) {
             const p = arr[i];
@@ -979,6 +1076,8 @@
             m4.compose(v, q, sc);
             inst.setMatrixAt(i, m4);
             if (key === 'crate') this._addBox(ox + p.x, oz + p.z, 1, 1, gy - 0.5, gy + 1, null, 'prop');
+            if (key === 'kiosk') this._addBox(ox + p.x, oz + p.z, 2.6, 2.0, gy - 1, gy + 2.4, null, 'prop');
+            if (key === 'planter') this._addBox(ox + p.x, oz + p.z, 1.5, 1.5, gy - 1, gy + 0.9, null, 'prop');
           }
           inst.instanceMatrix.needsUpdate = true;
           inst.name = 'props_' + key;
@@ -1027,28 +1126,28 @@
         this._own(geo);
       }
 
-      /* ---- roads (terrain-following strips) ---- */
+      /* ---- roads: 40m grid, terrain-following strips, kerbs + dashes ---- */
       if (layout.roads.length) {
         const verts = [], uvs = [], idx = [];
         let vi = 0;
+        const quad = (ax, az, bx, bz, lift) => {
+          const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]];
+          for (const q of pts) {
+            const gx = ox + q[0], gz = oz + q[1];
+            verts.push(gx, NR.regions.heightAt(gx, gz) + lift, gz);
+            uvs.push(gx / 8, gz / 8);
+          }
+          idx.push(vi, vi + 2, vi + 1, vi, vi + 3, vi + 2);
+          vi += 4;
+        };
         for (const r of layout.roads) {
+          const alongX = r.rot === 0;
+          const hw = r.w / 2, half = r.len / 2;
           const steps = Math.max(2, Math.floor(r.len / 6));
           for (let s = 0; s < steps; s++) {
-            const t0 = s / steps, t1 = (s + 1) / steps;
-            const along = r.rot === 0 ? 'z' : 'x';
-            const p0 = along === 'z' ? { x: r.x, z: r.z - r.len / 2 + t0 * r.len } : { x: r.x - r.len / 2 + t0 * r.len, z: r.z };
-            const p1 = along === 'z' ? { x: r.x, z: r.z - r.len / 2 + t1 * r.len } : { x: r.x - r.len / 2 + t1 * r.len, z: r.z };
-            const hw = r.w / 2;
-            const quad = along === 'z'
-              ? [[p0.x - hw, p0.z], [p0.x + hw, p0.z], [p1.x + hw, p1.z], [p1.x - hw, p1.z]]
-              : [[p0.x, p0.z - hw], [p1.x, p1.z - hw], [p1.x, p1.z + hw], [p0.x, p0.z + hw]];
-            for (const q of quad) {
-              const gx = ox + q[0], gz = oz + q[1];
-              verts.push(gx, NR.regions.heightAt(gx, gz) + 0.08, gz);
-              uvs.push((q[0]) / 8, (q[1]) / 8);
-            }
-            idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
-            vi += 4;
+            const t0 = -half + (s / steps) * r.len, t1 = -half + ((s + 1) / steps) * r.len;
+            if (alongX) quad(r.x + t0, r.z - hw, r.x + t1, r.z + hw, 0.08);
+            else quad(r.x - hw, r.z + t0, r.x + hw, r.z + t1, 0.08);
           }
         }
         const geo = new THREE.BufferGeometry();
@@ -1061,36 +1160,39 @@
         this.group.add(mesh);
         this._own(geo);
 
-        // sidewalks flanking each road + dashed centre markings
+        /* kerbs / pavements either side of every road, plus centre dashes */
         const walkVerts = [], walkIdx = [], markVerts = [], markIdx = [];
         let wvi = 0, mvi = 0;
-        const pushQuad = (arr, idx, ax, az, bx, bz, cx2, cz2, dx2, dz2, lift) => {
-          const pts = [[ax, az], [bx, bz], [cx2, cz2], [dx2, dz2]];
+        const pushWalk = (ax, az, bx, bz) => {
+          const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]];
           for (const q of pts) {
             const gx = ox + q[0], gz = oz + q[1];
-            arr.push(gx, NR.regions.heightAt(gx, gz) + lift, gz);
+            walkVerts.push(gx, NR.regions.heightAt(gx, gz) + 0.16, gz);
           }
-          idx.push(wvi, wvi + 1, wvi + 2, wvi, wvi + 2, wvi + 3);
+          walkIdx.push(wvi, wvi + 2, wvi + 1, wvi, wvi + 3, wvi + 2);
           wvi += 4;
         };
-        for (const r of layout.roads) {
-          const along = r.rot === 0 ? 'z' : 'x';
-          const halfLen = r.len / 2, hw = r.w / 2;
-          for (const side of [-1, 1]) {
-            const off0 = side * (hw + 0.4), off1 = side * (hw + 2.6);
-            if (along === 'z') {
-              pushQuad(walkVerts, walkIdx, r.x + off0, r.z - halfLen, r.x + off1, r.z - halfLen, r.x + off1, r.z + halfLen, r.x + off0, r.z + halfLen, 0.16);
-            } else {
-              pushQuad(walkVerts, walkIdx, r.x - halfLen, r.z + off0, r.x - halfLen, r.z + off1, r.x + halfLen, r.z + off1, r.x + halfLen, r.z + off0, 0.16);
-            }
+        const pushMark = (ax, az, bx, bz) => {
+          const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]];
+          for (const q of pts) {
+            const gx = ox + q[0], gz = oz + q[1];
+            markVerts.push(gx, NR.regions.heightAt(gx, gz) + 0.14, gz);
           }
-          // centre dashes
-          const dashLen = 3.2, gap = 4.2;
-          for (let d = -halfLen + 2; d < halfLen - dashLen; d += dashLen + gap) {
-            const w = 0.16;
-            if (along === 'z') pushQuad(markVerts, markIdx, r.x - w, r.z + d, r.x + w, r.z + d, r.x + w, r.z + d + dashLen, r.x - w, r.z + d + dashLen, 0.13);
-            else pushQuad(markVerts, markIdx, r.x + d, r.z - w, r.x + d + dashLen, r.z - w, r.x + d + dashLen, r.z + w, r.x + d, r.z + w, 0.13);
-            mvi += 4;
+          markIdx.push(mvi, mvi + 2, mvi + 1, mvi, mvi + 3, mvi + 2);
+          mvi += 4;
+        };
+        for (const r of layout.roads) {
+          const alongX = r.rot === 0;
+          const hw = r.w / 2, half = r.len / 2;
+          for (const side of [-1, 1]) {
+            const o0 = side * (hw + 0.2), o1 = side * (hw + 2.6);
+            if (alongX) pushWalk(r.x - half, r.z + o0, r.x + half, r.z + o1);
+            else pushWalk(r.x + o0, r.z - half, r.x + o1, r.z + half);
+          }
+          const dashLen = 3.2, gap = 4.6, w = 0.18;
+          for (let d = -half + 2; d < half - dashLen; d += dashLen + gap) {
+            if (alongX) pushMark(r.x + d, r.z - w, r.x + d + dashLen, r.z + w);
+            else pushMark(r.x - w, r.z + d, r.x + w, r.z + d + dashLen);
           }
         }
         if (walkIdx.length) {
